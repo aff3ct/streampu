@@ -334,7 +334,7 @@ Adaptor_m_to_n::wait_push_slow()
     // stage running Julia tasks can execute a Stop-The-World GC cycle and drain the buffer without deadlocking.
     // When Real-Time pipeline statistics are enabled (`push_stage_start_ts_ptr != nullptr`), the time spent blocked
     // waiting for a free downstream slot is added to `*push_stage_start_ts_ptr` so it is subtracted from this stage's
-    // pure processing latency (`t_end - cur_stage_start_ts`).
+    // pure processing latency (`t_end - rt_thread_state[t].stage_start_ts`).
     if (this->active_waiting)
     {
         if (this->is_full(this->cur_push_id) && !this->waiting_canceled->load(std::memory_order_relaxed))

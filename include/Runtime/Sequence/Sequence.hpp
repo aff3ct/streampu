@@ -152,14 +152,22 @@ class Sequence
     bool is_first_pipeline_stage;                     // true when this Sequence is stage 0 of a Pipeline
     bool is_last_pipeline_stage;                      // true when this Sequence is the final stage of a Pipeline
     double rt_ns_per_tick;                            // calibrated nanoseconds per `tools::read_tsc()` tick
-    std::vector<size_t> rt_stats_skipped_per_thread;  // count of skipped warmup executions per thread
     std::vector<tools::Rt_stats> rt_stats_per_thread; // per-thread sequence/stage processing latency (excl. wait)
     std::vector<tools::Rt_stats>
       pipeline_e2e_rt_stats_per_thread; // per-thread Pipeline end-to-end latency (incl. wait & FIFO)
     std::vector<tools::Rt_stats>
       pipeline_inter_rt_stats_per_thread;     // per-thread inter-frame wall-clock period at pipeline output
-    std::vector<uint64_t> cur_frame_birth_ts; // per-thread birth timestamp of the current frame in stage 0
-    std::vector<uint64_t> cur_stage_start_ts; // per-thread start timestamp of the current stage execution
+    // Per-thread RT state written at every frame (when `rt_stats` is on): one cache-line pair per thread, so that the
+    // threads of a replicated sequence (and the stages of a pipeline) never write to the same line. With three plain
+    // `std::vector`s of 8-byte entries, the S threads of a Sequence wrote the same lines at every frame (false sharing:
+    // the measured latency of an 8-thread replicated sequence depended on the heap layout, 128 B periodic).
+    struct alignas(128) Rt_thread_state
+    {
+        size_t skipped = 0;          // count of skipped warmup executions
+        uint64_t frame_birth_ts = 0; // birth timestamp of the current frame in stage 0
+        uint64_t stage_start_ts = 0; // start timestamp of the current stage execution
+    };
+    std::vector<Rt_thread_state> rt_thread_state;
     // Source pacing (emulated ADC, stage 0 only): when > 0, each stage-0 execution starts at the absolute deadline
     // t_start + i * period (busy-wait) and the frame birth timestamp is set to that nominal arrival time, so that the
     // End-to-End latency includes any queueing delay caused by a late pipeline (enabled via `set_rt_pacing()`).

@@ -62,12 +62,10 @@ Sequence::Sequence(const std::vector<const runtime::Task*>& firsts,
   , is_first_pipeline_stage(false)
   , is_last_pipeline_stage(false)
   , rt_ns_per_tick(1.0)
-  , rt_stats_skipped_per_thread(n_threads, 0)
   , rt_stats_per_thread(n_threads)
   , pipeline_e2e_rt_stats_per_thread(n_threads)
   , pipeline_inter_rt_stats_per_thread(n_threads)
-  , cur_frame_birth_ts(n_threads, 0)
-  , cur_stage_start_ts(n_threads, 0)
+  , rt_thread_state(n_threads)
 {
 #ifndef SPU_HWLOC
     if (thread_pinning)
@@ -167,12 +165,10 @@ Sequence::Sequence(const std::vector<runtime::Task*>& firsts,
   , is_first_pipeline_stage(false)
   , is_last_pipeline_stage(false)
   , rt_ns_per_tick(1.0)
-  , rt_stats_skipped_per_thread(n_threads, 0)
   , rt_stats_per_thread(n_threads)
   , pipeline_e2e_rt_stats_per_thread(n_threads)
   , pipeline_inter_rt_stats_per_thread(n_threads)
-  , cur_frame_birth_ts(n_threads, 0)
-  , cur_stage_start_ts(n_threads, 0)
+  , rt_thread_state(n_threads)
 {
     if (thread_pinning && puids.size() < n_threads)
     {
@@ -272,12 +268,10 @@ Sequence::Sequence(const std::vector<const runtime::Task*>& firsts,
   , is_first_pipeline_stage(false)
   , is_last_pipeline_stage(false)
   , rt_ns_per_tick(1.0)
-  , rt_stats_skipped_per_thread(n_threads, 0)
   , rt_stats_per_thread(n_threads)
   , pipeline_e2e_rt_stats_per_thread(n_threads)
   , pipeline_inter_rt_stats_per_thread(n_threads)
-  , cur_frame_birth_ts(n_threads, 0)
-  , cur_stage_start_ts(n_threads, 0)
+  , rt_thread_state(n_threads)
 {
 #ifndef SPU_HWLOC
     if (thread_pinning)
@@ -371,12 +365,10 @@ Sequence::Sequence(const std::vector<runtime::Task*>& firsts,
   , is_first_pipeline_stage(false)
   , is_last_pipeline_stage(false)
   , rt_ns_per_tick(1.0)
-  , rt_stats_skipped_per_thread(n_threads, 0)
   , rt_stats_per_thread(n_threads)
   , pipeline_e2e_rt_stats_per_thread(n_threads)
   , pipeline_inter_rt_stats_per_thread(n_threads)
-  , cur_frame_birth_ts(n_threads, 0)
-  , cur_stage_start_ts(n_threads, 0)
+  , rt_thread_state(n_threads)
 {
     if (thread_pinning && !sequence_pinning_policy.empty())
     {
@@ -1106,10 +1098,11 @@ Sequence::_exec(const size_t tid,
             auto& stage_stats = this->rt_stats_per_thread[tid];
             auto& e2e_stats = this->pipeline_e2e_rt_stats_per_thread[tid];
             auto& inter_stats = this->pipeline_inter_rt_stats_per_thread[tid];
-            size_t& skipped = this->rt_stats_skipped_per_thread[tid];
+            auto& rt_state = this->rt_thread_state[tid];
+            size_t& skipped = rt_state.skipped;
             const size_t n_skip = this->rt_stats_skip_frames;
-            uint64_t& birth_ts = this->cur_frame_birth_ts[tid];
-            uint64_t& stage_start_ts = this->cur_stage_start_ts[tid];
+            uint64_t& birth_ts = rt_state.frame_birth_ts;
+            uint64_t& stage_start_ts = rt_state.stage_start_ts;
             const bool set_birth = (!this->is_part_of_pipeline || this->is_first_pipeline_stage);
             const bool record_e2e = this->is_last_pipeline_stage;
             const double pace_period = set_birth ? this->rt_pacing_period_ticks : 0.0;
@@ -1256,10 +1249,11 @@ Sequence::_exec_without_statuses(const size_t tid,
             auto& stage_stats = this->rt_stats_per_thread[tid];
             auto& e2e_stats = this->pipeline_e2e_rt_stats_per_thread[tid];
             auto& inter_stats = this->pipeline_inter_rt_stats_per_thread[tid];
-            size_t& skipped = this->rt_stats_skipped_per_thread[tid];
+            auto& rt_state = this->rt_thread_state[tid];
+            size_t& skipped = rt_state.skipped;
             const size_t n_skip = this->rt_stats_skip_frames;
-            uint64_t& birth_ts = this->cur_frame_birth_ts[tid];
-            uint64_t& stage_start_ts = this->cur_stage_start_ts[tid];
+            uint64_t& birth_ts = rt_state.frame_birth_ts;
+            uint64_t& stage_start_ts = rt_state.stage_start_ts;
             const bool set_birth = (!this->is_part_of_pipeline || this->is_first_pipeline_stage);
             const bool record_e2e = this->is_last_pipeline_stage;
             const double pace_period = set_birth ? this->rt_pacing_period_ticks : 0.0;
@@ -3153,15 +3147,14 @@ Sequence::get_rt_stats_skip_frames() const
 void
 Sequence::reset_rt_stats()
 {
-    std::fill(this->rt_stats_skipped_per_thread.begin(), this->rt_stats_skipped_per_thread.end(), 0);
     for (auto& s : this->rt_stats_per_thread)
         s.reset();
     for (auto& s : this->pipeline_e2e_rt_stats_per_thread)
         s.reset();
     for (auto& s : this->pipeline_inter_rt_stats_per_thread)
         s.reset();
-    std::fill(this->cur_frame_birth_ts.begin(), this->cur_frame_birth_ts.end(), 0);
-    std::fill(this->cur_stage_start_ts.begin(), this->cur_stage_start_ts.end(), 0);
+    for (auto& st : this->rt_thread_state)
+        st = Rt_thread_state();
 }
 
 const std::vector<tools::Rt_stats>&
