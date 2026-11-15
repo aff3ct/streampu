@@ -1662,7 +1662,7 @@ Pipeline::set_rt_stats(const bool rt_stats, const size_t n_skip_frames)
             module::Adaptor_m_to_n* cur_adp = this->adaptors[sta].first[t].get();
             if (rt_stats)
                 cur_adp->set_push_rt_stats_ptrs(&stage_push.rt_thread_state[t].frame_birth_ts,
-                                            &stage_push.rt_thread_state[t].stage_start_ts);
+                                                &stage_push.rt_thread_state[t].stage_start_ts);
             else
                 cur_adp->set_push_rt_stats_ptrs(nullptr, nullptr);
         }
@@ -1675,7 +1675,7 @@ Pipeline::set_rt_stats(const bool rt_stats, const size_t n_skip_frames)
               (t > 0) ? this->adaptors[sta].second[t - 1].get() : this->adaptors[sta].first[0].get();
             if (rt_stats)
                 cur_adp->set_pull_rt_stats_ptrs(&stage_pull.rt_thread_state[t].frame_birth_ts,
-                                            &stage_pull.rt_thread_state[t].stage_start_ts);
+                                                &stage_pull.rt_thread_state[t].stage_start_ts);
             else
                 cur_adp->set_pull_rt_stats_ptrs(nullptr, nullptr);
         }

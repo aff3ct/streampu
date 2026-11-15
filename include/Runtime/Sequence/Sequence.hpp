@@ -156,7 +156,7 @@ class Sequence
     std::vector<tools::Rt_stats>
       pipeline_e2e_rt_stats_per_thread; // per-thread Pipeline end-to-end latency (incl. wait & FIFO)
     std::vector<tools::Rt_stats>
-      pipeline_inter_rt_stats_per_thread;     // per-thread inter-frame wall-clock period at pipeline output
+      pipeline_inter_rt_stats_per_thread; // per-thread inter-frame wall-clock period at pipeline output
     // Per-thread RT state written at every frame (when `rt_stats` is on): one cache-line pair per thread, so that the
     // threads of a replicated sequence (and the stages of a pipeline) never write to the same line. With three plain
     // `std::vector`s of 8-byte entries, the S threads of a Sequence wrote the same lines at every frame (false sharing:
