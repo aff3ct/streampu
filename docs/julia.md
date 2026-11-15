@@ -208,6 +208,68 @@ filter.create_codelet(t, R""""(
   exception wrapping, reducing C++-to-Julia call overhead to ~30 ns. Recommended
   for validated hot loops and benchmarks.
 
+#### Allocation Check of the Codelets (`tools::Julia::check_allocs`)
+
+A codelet that allocates on the Julia heap eventually triggers the garbage
+collector, and a collection stops **every** thread that runs Julia code: one
+allocating codelet degrades the latency of all the Julia stages. `StreamPU` can
+tell which codelets may allocate, before the chain is deployed. The check relies
+on the optional [`AllocCheck.jl`](https://github.com/JuliaLang/AllocCheck.jl)
+package (`julia -e 'using Pkg; Pkg.add("AllocCheck")'`).
+
+- **Automatic check (safe mode)**: when the trampoline of a codelet is compiled
+  (at the first execution of its task), the codelet of a module in safe mode is
+  analyzed for the exact argument types it is bound with. Nothing is printed if
+  the codelet is allocation-free; otherwise a warning lists the sites on
+  `std::clog`:
+
+    ```
+    (WW) Julia codelet 'decode' may allocate (2 allocation(s), 0 dynamic dispatch(es), 0 runtime call(s)): a collection stops every thread that runs Julia code.
+        allocation of Memory{Float32} in decode, line 22
+        allocation of Vector{Float32} in decode, line 22
+    ```
+
+- **Explicit check**: `tools::Julia::check_allocs()` (or
+  `StreamPU.check_allocs()` from Julia) analyzes every codelet compiled so far,
+  **whatever the safety of its module**, prints one report per codelet and
+  returns the number of codelets that may allocate.
+  `tools::Julia::check_allocs("decode")` restricts the check to the codelets
+  whose Julia function is named `decode` (an unknown name is an error). Call it
+  after a warm-up, while no sequence is running.
+- **Mode**: `tools::Julia::set_alloc_check("off" | "safe" | "all")` or the
+  `SPU_JL_ALLOC_CHECK` environment variable select the codelets that are
+  checked when they are compiled (`"safe"` by default, `"all"` also checks the
+  modules in unsafe mode).
+- **Garbage collector counters**: `tools::Julia::gc_stats()` in C++ (or
+  `StreamPU.gc_stats()` in Julia code, where `StreamPU` is the Julia module
+  that the runtime defines in `Main`) returns the number of collections, the
+  pause time and the bytes allocated since the runtime was started. Subtract two snapshots
+  taken around `Sequence::exec` to know what the collector really did.
+
+```cpp
+sequence.exec([]() { return true; }); // warm-up: compiles the codelets
+const auto before = tools::Julia::gc_stats();
+sequence.exec(stop_condition);
+const auto after = tools::Julia::gc_stats();
+std::cout << (after.n_collections - before.n_collections) << " collection(s)" << std::endl;
+
+const size_t n_may_allocate = tools::Julia::check_allocs(); // every codelet, report on std::cout
+const bool decode_is_clean = tools::Julia::check_allocs("decode") == 0; // one Julia function
+```
+
+!!! note "What the check proves, and what it does not"
+    - An allocation-free report is a **proof** for the bound argument types
+      (exception paths excluded): the codelet never triggers the collector.
+    - The analysis is static and **conservative**: a guarded path that is never
+      taken in steady state (a buffer resized on a configuration change, the
+      aliasing fallback of a broadcast) is reported too. The counters of
+      `gc_stats()` tell whether such a path is taken.
+    - The check takes one to two seconds per codelet (plus the loading of
+      `AllocCheck.jl`) during the first execution of the task: warm the chain
+      up before measuring, or disable the check (`"off"`).
+    - Foreign code called through `ccall` is not analyzed, and allocation-free
+      does not mean constant time.
+
 ---
 
 ### Performance & Multi-Threading Best Practices
@@ -223,7 +285,8 @@ filter.create_codelet(t, R""""(
     2. **Zero heap allocation in codelets**: Mutate output/forward sockets
        in-place and pre-allocate temporary arrays inside a `Stateful_Julia`
        workspace (`shared = false`) so hot loops do not trigger stop-the-world
-       GC sweeps.
+       GC sweeps. `tools::Julia::check_allocs()` tells which codelets may
+       allocate (see above).
     3. **JIT warmup & `precompile`**: The first execution compiles Julia methods
        with LLVM. Run a warmup iteration or add explicit `precompile(my_task,
        (...))` directives at the bottom of your `.jl` files before measuring

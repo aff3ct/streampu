@@ -313,6 +313,11 @@ if(SPU_TESTS)
         list(APPEND spu_tests_list spu-test-stateful-chain-julia)
         list(APPEND spu_targets_list spu-test-stateful-chain-julia)
 
+        add_executable(spu-test-alloc-check-julia $<TARGET_OBJECTS:spu-obj> ${CMAKE_CURRENT_SOURCE_DIR}/tests/julia/alloc_check_julia.cpp)
+        set_target_properties(spu-test-alloc-check-julia PROPERTIES OUTPUT_NAME test-alloc-check-julia POSITION_INDEPENDENT_CODE ON)
+        list(APPEND spu_tests_list spu-test-alloc-check-julia)
+        list(APPEND spu_targets_list spu-test-alloc-check-julia)
+
         add_executable(spu-test-simple-pipeline-julia $<TARGET_OBJECTS:spu-obj> ${CMAKE_CURRENT_SOURCE_DIR}/tests/julia/simple_pipeline_julia.cpp)
         set_target_properties(spu-test-simple-pipeline-julia PROPERTIES OUTPUT_NAME test-simple-pipeline-julia POSITION_INDEPENDENT_CODE ON)
         list(APPEND spu_targets_list spu-test-simple-pipeline-julia)
@@ -1111,6 +1116,9 @@ if(SPU_TESTS)
         set_tests_properties(pipeline_inc6::spu-test-simple-pipeline-julia PROPERTIES LABELS simple-pipeline-julia)
         add_test(NAME pipeline_inc7::spu-test-simple-pipeline-julia COMMAND spu-test-simple-pipeline-julia -e 30 -t 4 -u 1 -E -G)
         set_tests_properties(pipeline_inc7::spu-test-simple-pipeline-julia PROPERTIES LABELS simple-pipeline-julia)
+
+        add_test(NAME alloc-check::spu-test-alloc-check-julia COMMAND spu-test-alloc-check-julia)
+        set_tests_properties(alloc-check::spu-test-alloc-check-julia PROPERTIES LABELS alloc-check-julia)
 
         add_test(NAME extern-safe::spu-test-stateful-chain-julia COMMAND spu-test-stateful-chain-julia -d 2048 -s 5 -e 20 -f 5 -E -J)
         set_tests_properties(extern-safe::spu-test-stateful-chain-julia PROPERTIES LABELS stateful-chain-julia)

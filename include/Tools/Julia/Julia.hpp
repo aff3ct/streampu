@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
 #include <julia.h>
 #include <string>
 #include <vector>
@@ -191,6 +192,59 @@ class Julia
      * \throw spu::tools::runtime_error If the file cannot be opened or if evaluation fails.
      */
     static jl_value_t* eval_file(const std::string& filename);
+
+    // =========================================================================
+    // Real-time diagnostics (heap allocations and garbage collector)
+    // =========================================================================
+
+    /*!
+     * \brief Activity of the Julia garbage collector since the runtime was started (all threads included).
+     */
+    struct GC_stats
+    {
+        uint64_t n_collections;      //!< Number of collections (each one stops every thread that runs Julia code).
+        uint64_t n_full_collections; //!< Number of full collections among them.
+        uint64_t pause_ns;           //!< Time spent in the collections, in nanoseconds.
+        uint64_t allocated_bytes;    //!< Bytes allocated on the Julia heap.
+    };
+
+    /*!
+     * \brief Reads the counters of the Julia garbage collector.
+     *
+     * Subtract two snapshots to know what the collector did in between (for instance around `Sequence::exec`).
+     * The first execution of a codelet compiles it, which allocates: take the first snapshot after a warm-up.
+     *
+     * \return The counters since the runtime was started.
+     */
+    static GC_stats gc_stats();
+
+    /*!
+     * \brief Selects the Julia codelets that are checked for heap allocations when they are compiled.
+     *
+     * A codelet that allocates on the Julia heap eventually triggers the garbage collector, which stops every thread
+     * that runs Julia code. When the `AllocCheck.jl` package is installed, StreamPU analyzes a codelet when it
+     * compiles its trampoline (at the first execution of the task) and prints a warning on `std::clog` if the
+     * codelet may allocate. The analysis is static and conservative.
+     *
+     * \param mode `"off"` (no codelet), `"safe"` (codelets of the modules in safe mode, default) or `"all"`.
+     *             The `SPU_JL_ALLOC_CHECK` environment variable sets the initial mode.
+     * \throw spu::tools::invalid_argument If the mode is unknown.
+     */
+    static void set_alloc_check(const std::string& mode);
+
+    /*!
+     * \brief Checks the Julia codelets compiled so far for heap allocations, whatever the safety of their module.
+     *
+     * A codelet is compiled at the first execution of its task. Call this function while no sequence is running.
+     *
+     * \param function_name Name of the Julia function of the codelets to check (one report per combination of
+     *                      argument types the function is bound with). If empty, every codelet is checked.
+     * \param stream Where the report is written (one entry per codelet).
+     * \return The number of codelets that may allocate.
+     * \throw spu::tools::julia_error If the `AllocCheck.jl` package cannot be loaded, or if no compiled codelet is
+     *                                named `function_name`.
+     */
+    static size_t check_allocs(const std::string& function_name = "", std::ostream& stream = std::cout);
 
     // =========================================================================
     // Type boxing (primitive C++ types -> Julia heap values)

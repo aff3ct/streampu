@@ -11,6 +11,7 @@
 
 #include "Module/Module_Julia.hpp"
 #include "Runtime/Socket/Socket.hpp"
+#include "Tools/Display/rang_format/rang_format.h"
 #include "Tools/Exception/exception.hpp"
 #include "Tools/Julia/Julia.hpp"
 #include "Tools/Julia/Ref_keeper.hpp"
@@ -195,6 +196,7 @@ Module_Julia::Module_Julia(Module* self_module, Module_Julia& (*to_module_julia)
   , jl_states_id(std::vector<size_t>())
   , jl_constants_ptr(std::vector<std::vector<jl_value_t*>>())
   , jl_constants_id(std::vector<std::vector<size_t>>())
+  , jl_codelets_ptr(std::vector<jl_value_t*>())
   , evaluated(bool(false))
   , jl_eval_thread_keeper(nullptr)
   , n_clones(new size_t(0))
@@ -255,6 +257,8 @@ Module_Julia::deep_copy(const Module_Julia& /*m*/, Module* self_module)
         ptrs_list.clear();
     for (auto& ids_list : this->jl_constants_id)
         ids_list.clear();
+    for (auto& jl_codelet : this->jl_codelets_ptr)
+        jl_codelet = nullptr;
 
     for (size_t i = 0; i < SPU_MAX_INLINE_TASKS; i++)
     {
@@ -476,6 +480,7 @@ Module_Julia::_create_task(const std::string& name)
     this->jl_create_constants->push_back(std::vector<std::function<void(Module_Julia & m)>>());
     this->jl_constants_ptr.push_back(std::vector<jl_value_t*>());
     this->jl_constants_id.push_back(std::vector<size_t>());
+    this->jl_codelets_ptr.push_back(nullptr);
     if (tid >= SPU_MAX_INLINE_TASKS)
     {
         Task_jl_cache tc;
@@ -556,8 +561,10 @@ Module_Julia::create_codelet_function(runtime::Task& task, jl_function_t* f)
     this->jl_evaluate->push_back(
       [f, tid](Module_Julia& m)
       {
+          // the object is the codelet itself (not one of its arguments): it is rooted like the constants of the
+          // task (and released with them) and bound to `func_args[0]` when the codelet is created
           size_t f_id = tools::Julia::preserve(f);
-          m.jl_constants_ptr[tid].push_back(f);
+          m.jl_codelets_ptr[tid] = f;
           m.jl_constants_id[tid].push_back(f_id);
       });
     this->_create_codelet(task);
@@ -688,8 +695,15 @@ diff_fast_sockets<0>(const Module_Julia::Task_jl_cache* /*tcache*/)
 //    `ccall` inside `try` prevents `sigsetjmp` (`returns_twice`) from spilling `Vector{T}` pointers to `volatile` stack
 //    slots, thereby preserving 100% of SIMD vectorization and eliminating `%gcframe` and tuple allocations in safe
 //    mode.
+// 5. Each binding is reported to `StreamPU.alloc_check_trampoline`, which analyzes `_spu_trampoline_inner_N` (the
+//    function that both entry points execute) for heap allocations when the check is enabled for the module
+//    (`tools::Julia::set_alloc_check`). The warning is returned as a string and printed here on `std::clog`: Julia I/O
+//    is not safe on the adopted worker threads that compile the trampolines.
 static void
-get_or_compile_trampoline(const std::vector<void*>& func_args, void*& out_unsafe_cfunc, void*& out_safe_cfunc)
+get_or_compile_trampoline(const std::vector<void*>& func_args,
+                          void*& out_unsafe_cfunc,
+                          void*& out_safe_cfunc,
+                          const bool jl_safe)
 {
     jl_function_t* make_trampoline_fn = jl_get_function(jl_main_module, "_spu_make_trampoline");
     if (make_trampoline_fn == nullptr)
@@ -722,7 +736,7 @@ function _spu_take_exception()::String
     end
 end
 
-function _spu_make_trampoline(raw_args_ptr::Ptr{Cvoid}, n_types::Int, raw_out_ptrs::Ptr{Cvoid})::Nothing
+function _spu_make_trampoline(raw_args_ptr::Ptr{Cvoid}, n_types::Int, raw_out_ptrs::Ptr{Cvoid}, safe::Bool)::String
     args_ptr = Ptr{Ptr{Cvoid}}(raw_args_ptr)
     out_ptrs = Ptr{Ptr{Cvoid}}(raw_out_ptrs)
     types = DataType[typeof(unsafe_pointer_to_objref(unsafe_load(args_ptr, i))) for i in 1:n_types]
@@ -731,7 +745,7 @@ function _spu_make_trampoline(raw_args_ptr::Ptr{Cvoid}, n_types::Int, raw_out_pt
     if cached[1] != C_NULL
         unsafe_store!(out_ptrs, cached[1], 1)
         unsafe_store!(out_ptrs, cached[2], 2)
-        return nothing
+        return StreamPU.alloc_check_trampoline(key, nothing, safe)
     end
     _SPU_TRAMPOLINE_COUNTER[] += 1
     id = _SPU_TRAMPOLINE_COUNTER[]
@@ -785,7 +799,7 @@ function _spu_make_trampoline(raw_args_ptr::Ptr{Cvoid}, n_types::Int, raw_out_pt
     _SPU_TRAMPOLINE_CACHE[key] = (unsafe_ptr, safe_ptr)
     unsafe_store!(out_ptrs, unsafe_ptr, 1)
     unsafe_store!(out_ptrs, safe_ptr, 2)
-    return nothing
+    return StreamPU.alloc_check_trampoline(key, Core.eval(Main, inner_name), safe)
 end
 )""";
         (void)tools::Julia::eval_string(trampoline_gen_code);
@@ -804,7 +818,12 @@ end
     jl_args_ptr = jl_box_voidpointer((void*)func_args.data());
     jl_n_types = jl_box_int64((int64_t)n_types);
     jl_out_ptrs = jl_box_voidpointer((void*)out_ptrs);
-    (void)jl_call3(make_trampoline_fn, jl_args_ptr, jl_n_types, jl_out_ptrs);
+    jl_value_t* jl_args[4] = { jl_args_ptr, jl_n_types, jl_out_ptrs, jl_safe ? jl_true : jl_false };
+    jl_value_t* jl_message = jl_call(make_trampoline_fn, jl_args, 4);
+    // the message is copied before any other call into the Julia runtime (no safepoint in between)
+    std::string alloc_message;
+    if (jl_message != nullptr && !jl_exception_occurred() && jl_is_string(jl_message))
+        alloc_message.assign(jl_string_ptr(jl_message), jl_string_len(jl_message));
     JL_GC_POP();
 
     if (jl_exception_occurred() || out_ptrs[0] == nullptr || out_ptrs[1] == nullptr)
@@ -816,6 +835,8 @@ end
     }
     out_unsafe_cfunc = out_ptrs[0];
     out_safe_cfunc = out_ptrs[1];
+
+    if (!alloc_message.empty()) std::clog << rang::tag::warning << alloc_message << std::endl;
 }
 
 SPU_NOINLINE int
@@ -883,7 +904,7 @@ Module_Julia::slow_exec_codelet(Task_jl_cache* tcache, const size_t frame_id)
             {
                 void* unsafe_fn = nullptr;
                 void* safe_fn = nullptr;
-                get_or_compile_trampoline(tcache->func_args, unsafe_fn, safe_fn);
+                get_or_compile_trampoline(tcache->func_args, unsafe_fn, safe_fn, sjl.jl_safe);
                 shared.unsafe_cfunc.store(unsafe_fn, std::memory_order_relaxed);
                 shared.safe_cfunc.store(safe_fn, std::memory_order_relaxed);
                 shared.compiled.store(true, std::memory_order_release);
@@ -1147,7 +1168,11 @@ Module_Julia::_create_codelet(runtime::Task& task, const std::string& julia_func
               tcache.fast_scks[s].last_dataptr = nullptr;
           }
 
-          if (tcache.func_args[0] == nullptr)
+          if (m.jl_codelets_ptr[tid] != nullptr)
+          {
+              tcache.func_args[0] = (void*)m.jl_codelets_ptr[tid];
+          }
+          else
           {
               const std::string& fn_name = julia_function_name.empty() ? task.get_name() : julia_function_name;
               jl_function_t* jl_codelet = jl_get_function(jl_main_module, fn_name.c_str());

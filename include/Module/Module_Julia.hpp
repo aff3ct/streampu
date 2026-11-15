@@ -138,6 +138,9 @@ class Module_Julia
     std::vector<size_t> jl_states_id;
     std::vector<std::vector<jl_value_t*>> jl_constants_ptr;
     std::vector<std::vector<size_t>> jl_constants_id;
+    // Codelet of each task when it is given as a Julia object (`create_codelet_function`), `nullptr` when the codelet
+    // is a function of `Main` found by its name.
+    std::vector<jl_value_t*> jl_codelets_ptr;
     bool evaluated;
     // Address of the thread_local Ref_keeper singleton that evaluated this module instance (set in eval()).
     // In multi-threaded Sequences and Pipelines, cloned Stateful_Julia / Stateless_Julia modules are evaluated on their
@@ -183,8 +186,15 @@ class Module_Julia
                              const std::string& julia_filepath,
                              const std::string& julia_function_name = "");
 
-    void create_cdl_function(runtime::Task& task, jl_function_t* f);
+    /*!
+     * \brief Uses a Julia callable object as the codelet of a task (a function, a closure, a callable struct).
+     *
+     * \param task The task.
+     * \param f The Julia object that is called, with the same arguments as a codelet found by its name. It has to
+     *          stay rooted (a global of `Main` for instance) until the module and its clones are evaluated.
+     */
     void create_codelet_function(runtime::Task& task, jl_function_t* f);
+    void create_cdl_function(runtime::Task& task, jl_function_t* f);
 
     void eval();
 
