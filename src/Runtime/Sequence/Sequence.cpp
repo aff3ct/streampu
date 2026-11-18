@@ -535,8 +535,8 @@ Sequence::init(const std::vector<TA*>& firsts, const std::vector<TA*>& lasts, co
     for (auto first : firsts)
     {
         std::map<TA*, std::pair<tools::Digraph_node<SS>*, size_t>> task_subseq;
-        auto contents = last_subseq->get_contents();
-        this->firsts_tasks_id.push_back(contents ? contents->tasks_id[contents->tasks_id.size() - 1] : 0);
+        // id that 'init_recursive' gives to 'first' (the next one), not the id of the last task explored so far
+        this->firsts_tasks_id.push_back(taid);
         last_subseq = this->init_recursive<SS, TA>(last_subseq,
                                                    ssid,
                                                    taid,
@@ -1610,6 +1610,23 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
         auto dist = std::distance(real_lasts.begin(), it);
         real_lasts_id.erase(real_lasts_id.begin() + dist);
     }
+
+    // a task that feeds 'current_task' is not a last task: it has been recorded as such if it was explored while
+    // 'current_task' was still waiting for another of its inputs (a task fed by several 'firsts'). The tasks of
+    // 'lasts' are kept (the exploration stops there), and so are the tasks that feed a switcher.
+    if (dynamic_cast<const module::Switcher*>(&current_task.get_module()) == nullptr)
+        for (auto& s : current_task.sockets)
+        {
+            if ((s->get_type() != socket_t::SIN && s->get_type() != socket_t::SFWD) || s->bound_socket == nullptr)
+                continue;
+            TA* feeder = &s->bound_socket->get_task();
+            auto it_feeder = std::find(real_lasts.begin(), real_lasts.end(), feeder);
+            if (it_feeder != real_lasts.end() && std::find(lasts.begin(), lasts.end(), feeder) == lasts.end())
+            {
+                real_lasts_id.erase(real_lasts_id.begin() + std::distance(real_lasts.begin(), it_feeder));
+                real_lasts.erase(it_feeder);
+            }
+        }
 
     if (cur_subseq->get_contents() == nullptr)
     {
