@@ -40,6 +40,8 @@ the `Initializer` ($t_1$) "$+6$".
       -c, --copy-mode       Enable to copy data in sequence (performance will be reduced)         [false]
       -b, --step-by-step    Enable step-by-step sequence execution (performance will be reduced)  [false]
       -p, --print-stats     Enable to print per task statistics (performance will be reduced)     [false]
+      -r, --rt-stats        Enable real-time sequence latency & jitter statistics                 [false]
+      -R, --rt-skip         Number of initial frames per thread to skip in RT statistics          [0]
       -g, --debug           Enable task debug mode (print socket data)                            [false]
       -u, --subseq          Enable subsequence in the executed sequence                           [false]
       -v, --verbose         Enable verbose mode                                                   [false]
@@ -73,6 +75,8 @@ the `Initializer` ($t_1$) "$+6$".
       -c, --copy-mode       Enable to copy data in sequence (performance will be reduced)         [true]
       -b, --step-by-step    Enable step-by-step sequence execution (performance will be reduced)  [false]
       -p, --print-stats     Enable to print per task statistics (performance will be reduced)     [false]
+      -r, --rt-stats        Enable real-time sequence latency & jitter statistics                 [false]
+      -R, --rt-skip         Number of initial frames per thread to skip in RT statistics          [0]
       -g, --debug           Enable task debug mode (print socket data)                            [false]
       -u, --subseq          Enable subsequence in the executed sequence                           [false]
       -v, --verbose         Enable verbose mode                                                   [false]
@@ -345,9 +349,30 @@ usage: ./bin/test-simple-pipeline [options]
   -c, --copy-mode       Enable to copy data in sequence (performance will be reduced)         [false]
   -b, --step-by-step    Enable step-by-step sequence execution (performance will be reduced)  [false]
   -p, --print-stats     Enable to print per task statistics (performance will be reduced)     [false]
+  -r, --rt-stats        Enable real-time pipeline latency & jitter statistics                 [false]
+  -R, --rt-skip         Number of initial frames per thread to skip in RT statistics          [0]
   -g, --debug           Enable task debug mode (print socket data)                            [false]
   -q, --force-sequence  Force sequence instead of pipeline                                    [false]
   -w, --active-waiting  Enable active waiting in the pipeline synchronizations                [false]
   -h, --help            This help                                                             [false]
+```
+
+----
+
+## Runtime Overhead Micro-Benchmarks
+
+To quantify the pure scheduling and synchronization overhead of `StreamPU` in nanoseconds and CPU cycles—as well as Real-Time (RT) frame latency percentiles (`P50` to `P99.99`)—two dedicated polyglot micro-benchmarks in `tests/benchmarks/` execute chains of **empty no-op tasks** (`__asm__ volatile("" ::: "memory")` barrier preventing compiler dead-code elimination without performing any payload computation):
+
+- `./bin/benchmark-sequence-overhead` (`tests/benchmarks/sequence_overhead.cpp`): Measures per-task dispatch overhead in a `Sequence` across socket types (`0-socket`, `SFWD`, `SIN+SOUT`), socket counts (`1..16`), lambda capture sizes (`fast_codelet_fn` vs `std::function`), execution modes (`fast`, `statuses`, `stats`), chain lengths (`2..128`), multi-wave execution (`n_waves = 1..8`), multi-threading, `Switcher` control flow, and HDR RT latency percentiles (`P50` to `P99.99`). When compiled with `-DSPU_LINK_JULIA=ON`, it automatically compares `CPP`, `JL`, and `JL_SAFE` side by side.
+- `./bin/benchmark-pipeline-overhead` (`tests/benchmarks/pipeline_overhead.cpp`): Measures `Pipeline` and `Adaptor_m_to_n` overhead across active spin-wait vs passive condition variables, FIFO buffer sizes (`1..64`), pipeline depths (`2..8` stages), data-parallel stage multi-threading (`1 -> N -> 1`), zero-copy pointer swapping vs memory copy (`64 B` to `64 KB`), socket counts (`1..8`), and end-to-end HDR latency percentiles.
+
+See the dedicated [Runtime Overhead Benchmarks](benchmark_overhead.md) page for a complete description and architectural breakdown.
+
+```bash
+# Sequence overhead breakdown + RT stats:
+./bin/benchmark-sequence-overhead -e 300000 -d 64 -r
+
+# Pipeline overhead breakdown + RT stats:
+./bin/benchmark-pipeline-overhead -e 50000 -d 64 -r
 ```
 

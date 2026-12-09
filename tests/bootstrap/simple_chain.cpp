@@ -23,6 +23,9 @@ main(int argc, char** argv)
                           { "dot-filepath", required_argument, NULL, 'o' },
                           { "copy-mode", no_argument, NULL, 'c' },
                           { "print-stats", no_argument, NULL, 'p' },
+                          { "rt-stats", no_argument, NULL, 'r' },
+                          { "rt-skip", required_argument, NULL, 'R' },
+                          { "rt-frames", no_argument, NULL, 'F' },
                           { "step-by-step", no_argument, NULL, 'b' },
                           { "debug", no_argument, NULL, 'g' },
                           { "set", no_argument, NULL, 'u' },
@@ -39,6 +42,9 @@ main(int argc, char** argv)
     std::string dot_filepath;
     bool no_copy_mode = true;
     bool print_stats = false;
+    bool rt_stats = false;
+    size_t rt_skip = 0;
+    bool rt_frames = false;
     bool step_by_step = false;
     bool debug = false;
     bool set = false;
@@ -47,7 +53,7 @@ main(int argc, char** argv)
 
     while (1)
     {
-        const int opt = getopt_long(argc, argv, "t:f:s:d:e:o:cpbguavkh", longopts, 0);
+        const int opt = getopt_long(argc, argv, "t:f:s:d:e:o:cprR:Fbguavkh", longopts, 0);
         if (opt == -1) break;
         switch (opt)
         {
@@ -74,6 +80,15 @@ main(int argc, char** argv)
                 break;
             case 'p':
                 print_stats = true;
+                break;
+            case 'r':
+                rt_stats = true;
+                break;
+            case 'R':
+                rt_skip = atoi(optarg);
+                break;
+            case 'F':
+                rt_frames = true;
                 break;
             case 'b':
                 step_by_step = true;
@@ -120,6 +135,15 @@ main(int argc, char** argv)
                 std::cout << "  -p, --print-stats     "
                           << "Enable to print per task statistics (performance will be reduced)     "
                           << "[" << (print_stats ? "true" : "false") << "]" << std::endl;
+                std::cout << "  -r, --rt-stats        "
+                          << "Enable Real-Time sequence latency/jitter/throughput statistics        "
+                          << "[" << (rt_stats ? "true" : "false") << "]" << std::endl;
+                std::cout << "  -R, --rt-skip         "
+                          << "Number of initial frames per thread to skip in RT statistics          "
+                          << "[" << rt_skip << "]" << std::endl;
+                std::cout << "  -F, --rt-frames       "
+                          << "Display RT throughput in frames/s instead of streams/s                "
+                          << "[" << (rt_frames ? "true" : "false") << "]" << std::endl;
                 std::cout << "  -g, --debug           "
                           << "Enable task debug mode (print socket data)                            "
                           << "[" << (debug ? "true" : "false") << "]" << std::endl;
@@ -156,6 +180,8 @@ main(int argc, char** argv)
     std::cout << "#   - dot_filepath   = " << (dot_filepath.empty() ? "[empty]" : dot_filepath.c_str()) << std::endl;
     std::cout << "#   - no_copy_mode   = " << (no_copy_mode ? "true" : "false") << std::endl;
     std::cout << "#   - print_stats    = " << (print_stats ? "true" : "false") << std::endl;
+    std::cout << "#   - rt_stats       = " << (rt_stats ? "true" : "false") << std::endl;
+    std::cout << "#   - rt_skip        = " << rt_skip << std::endl;
     std::cout << "#   - step_by_step   = " << (step_by_step ? "true" : "false") << std::endl;
     std::cout << "#   - debug          = " << (debug ? "true" : "false") << std::endl;
     std::cout << "#   - set            = " << (set ? "true" : "false") << std::endl;
@@ -201,6 +227,7 @@ main(int argc, char** argv)
     runtime::Sequence sequence_chain(initializer("initialize"), n_threads);
     sequence_chain.set_n_frames(n_inter_frames);
     sequence_chain.set_no_copy_mode(no_copy_mode);
+    sequence_chain.set_rt_stats(rt_stats, rt_skip);
 
     auto tid = 0;
     for (auto cur_initializer : sequence_chain.get_cloned_modules<module::Initializer<uint8_t>>(initializer))
@@ -304,6 +331,11 @@ main(int argc, char** argv)
     {
         std::cout << "#" << std::endl;
         tools::Stats::show(sequence_chain.get_modules_per_types(), true, false);
+    }
+    if (rt_stats)
+    {
+        std::cout << "#" << std::endl;
+        tools::Stats::show_rt(sequence_chain, true, rt_frames);
     }
 
     // sockets unbinding

@@ -57,6 +57,15 @@ Sequence::Sequence(const std::vector<const runtime::Task*>& firsts,
   , cur_task_id(n_threads, 0)
   , cur_ss(n_threads, nullptr)
   , memory_allocation(memory_allocation)
+  , rt_stats(false)
+  , rt_stats_skip_frames(0)
+  , is_first_pipeline_stage(false)
+  , is_last_pipeline_stage(false)
+  , rt_ns_per_tick(1.0)
+  , rt_stats_per_thread(n_threads)
+  , pipeline_e2e_rt_stats_per_thread(n_threads)
+  , pipeline_inter_rt_stats_per_thread(n_threads)
+  , rt_thread_state(n_threads)
 {
 #ifndef SPU_HWLOC
     if (thread_pinning)
@@ -151,6 +160,15 @@ Sequence::Sequence(const std::vector<runtime::Task*>& firsts,
   , cur_task_id(n_threads, 0)
   , cur_ss(n_threads, nullptr)
   , memory_allocation(memory_allocation)
+  , rt_stats(false)
+  , rt_stats_skip_frames(0)
+  , is_first_pipeline_stage(false)
+  , is_last_pipeline_stage(false)
+  , rt_ns_per_tick(1.0)
+  , rt_stats_per_thread(n_threads)
+  , pipeline_e2e_rt_stats_per_thread(n_threads)
+  , pipeline_inter_rt_stats_per_thread(n_threads)
+  , rt_thread_state(n_threads)
 {
     if (thread_pinning && puids.size() < n_threads)
     {
@@ -245,6 +263,15 @@ Sequence::Sequence(const std::vector<const runtime::Task*>& firsts,
   , cur_task_id(n_threads, 0)
   , cur_ss(n_threads, nullptr)
   , memory_allocation(memory_allocation)
+  , rt_stats(false)
+  , rt_stats_skip_frames(0)
+  , is_first_pipeline_stage(false)
+  , is_last_pipeline_stage(false)
+  , rt_ns_per_tick(1.0)
+  , rt_stats_per_thread(n_threads)
+  , pipeline_e2e_rt_stats_per_thread(n_threads)
+  , pipeline_inter_rt_stats_per_thread(n_threads)
+  , rt_thread_state(n_threads)
 {
 #ifndef SPU_HWLOC
     if (thread_pinning)
@@ -333,6 +360,15 @@ Sequence::Sequence(const std::vector<runtime::Task*>& firsts,
   , cur_task_id(n_threads, 0)
   , cur_ss(n_threads, nullptr)
   , memory_allocation(memory_allocation)
+  , rt_stats(false)
+  , rt_stats_skip_frames(0)
+  , is_first_pipeline_stage(false)
+  , is_last_pipeline_stage(false)
+  , rt_ns_per_tick(1.0)
+  , rt_stats_per_thread(n_threads)
+  , pipeline_e2e_rt_stats_per_thread(n_threads)
+  , pipeline_inter_rt_stats_per_thread(n_threads)
+  , rt_thread_state(n_threads)
 {
     if (thread_pinning && !sequence_pinning_policy.empty())
     {
@@ -499,8 +535,8 @@ Sequence::init(const std::vector<TA*>& firsts, const std::vector<TA*>& lasts, co
     for (auto first : firsts)
     {
         std::map<TA*, std::pair<tools::Digraph_node<SS>*, size_t>> task_subseq;
-        auto contents = last_subseq->get_contents();
-        this->firsts_tasks_id.push_back(contents ? contents->tasks_id[contents->tasks_id.size() - 1] : 0);
+        // id that 'init_recursive' gives to 'first' (the next one), not the id of the last task explored so far
+        this->firsts_tasks_id.push_back(taid);
         last_subseq = this->init_recursive<SS, TA>(last_subseq,
                                                    ssid,
                                                    taid,
@@ -783,6 +819,230 @@ Sequence::deallocate_outbuffers()
     }
 }
 
+// Inlined post-execution socket-rebinding helper for Switcher (select/commute) and Adaptor_m_to_n (pull/push) in
+// `no_copy_mode`.
+inline void
+Sequence::apply_custom_process_rebind(Sub_sequence* contents, Task* task, const Custom_process_info& info)
+{
+    const auto rebind_id = info.rebind_id;
+    switch (info.type)
+    {
+        case process_t::SWITCHER_SELECT:
+        {
+            auto* switcher = static_cast<module::Switcher*>(info.module_ptr);
+            const auto path = switcher->get_path();
+            const auto in_dataptr = task->sockets[path]->_get_dataptr();
+            for (size_t sout_id = 0; sout_id < contents->rebind_sockets[rebind_id].size(); sout_id++)
+                for (size_t sin_id = 0; sin_id < contents->rebind_sockets[rebind_id][sout_id].size(); sin_id++)
+                    contents->rebind_sockets[rebind_id][sout_id][sin_id]->dataptr = in_dataptr;
+            break;
+        }
+        case process_t::SWITCHER_COMMUTE:
+        {
+            auto* switcher = static_cast<module::Switcher*>(info.module_ptr);
+            const auto in_dataptr = task->sockets[0]->_get_dataptr();
+            const auto path = switcher->get_path();
+            for (size_t sin_id = 0; sin_id < contents->rebind_sockets[rebind_id][path].size(); sin_id++)
+                contents->rebind_sockets[rebind_id][path][sin_id]->dataptr = in_dataptr;
+            break;
+        }
+        case process_t::ADAPTOR_PULL:
+        {
+            auto* adp_pull = static_cast<module::Adaptor_m_to_n*>(info.module_ptr);
+            auto& rebind_scks = contents->rebind_sockets[rebind_id];
+            const size_t n_scks = rebind_scks.size();
+            for (size_t sin_id = 0; sin_id < n_scks; sin_id++)
+            {
+                auto& scks = rebind_scks[sin_id];
+                const size_t n_bound = scks.size();
+                if (SPU_TASK_LIKELY(n_bound > 1))
+                {
+                    Socket* const* sck_ptrs = scks.data();
+                    auto swap_buff = sck_ptrs[1]->_get_dataptr();
+                    auto buff = adp_pull->get_filled_buffer(sin_id, swap_buff);
+                    // Single-pass zero-copy rebind: update both the adaptor's own output socket (`ta = 0`) and all
+                    // downstream bound sockets (`ta = 1 .. n_bound - 1`) in one loop so the `pull` codelet does not
+                    // need a separate per-socket pass before `apply_custom_process_rebind`.
+                    for (size_t ta = 0; ta < n_bound; ta++)
+                        sck_ptrs[ta]->dataptr = buff;
+                }
+                else if (n_bound == 1)
+                {
+                    scks[0]->dataptr = adp_pull->get_filled_buffer(sin_id);
+                }
+            }
+            adp_pull->wake_up_pusher();
+            break;
+        }
+        case process_t::ADAPTOR_PUSH:
+        {
+            auto* adp_push = static_cast<module::Adaptor_m_to_n*>(info.module_ptr);
+            auto& rebind_scks = contents->rebind_sockets[rebind_id];
+            const size_t n_scks = rebind_scks.size();
+            for (size_t sout_id = 0; sout_id < n_scks; sout_id++)
+            {
+                auto& scks = rebind_scks[sout_id];
+                const size_t n_bound = scks.size();
+                Socket* const* sck_ptrs = scks.data();
+                auto swap_buff = sck_ptrs[1]->_get_dataptr();
+                auto buff = adp_push->get_empty_buffer(sout_id, swap_buff);
+                // Single-pass zero-copy rebind: update both the adaptor's own input socket (`ta = 0`) and all
+                // upstream bound sockets (`ta = 1 .. n_bound - 1`) in one loop so the `push` codelet does not
+                // need a separate per-socket pass before `apply_custom_process_rebind`.
+                for (size_t ta = 0; ta < n_bound; ta++)
+                    sck_ptrs[ta]->dataptr = buff;
+            }
+            adp_push->wake_up_puller();
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+// Static recursive helpers replacing the per-_exec std::function<void(Digraph_node<Sub_sequence>*)> lambdas.
+// Calling a static function avoids std::function's indirect virtual call on every sub-sequence node, and invokes
+// the inlined `task->exec()` directly on `contents->tasks` (using `status_dataptr_ptr` instead of `sockets.back()`,
+// and `custom_processes` instead of `std::function<const int*()> processes` when `has_custom_processes` is true).
+//
+// Fused Zero-Copy Adaptor Fast Path (`ADAPTOR_PULL` / `ADAPTOR_PUSH` when `tsk->is_fast_exec` is true):
+// - In zero-copy mode (`no_copy_mode == true`), an `Adaptor_m_to_n::pull` or `Adaptor_m_to_n::push` task in fast mode
+//   (`tsk->is_fast_exec == true`, meaning `!debug && !stats && has_preallocated_frame`) only needs to:
+//     1) Wait for a filled/empty slot (`adp_pull->wait_pull()` / `adp_push->wait_push()`, inlined from
+//     `Adaptor_m_to_n.hxx`), 2) Increment `tsk->n_calls++`, and 3) Swap the socket buffer pointers and notify the peer
+//     stage (`Sequence::apply_custom_process_rebind()`).
+// - Invoking `wait_pull()` / `wait_push()` + `apply_custom_process_rebind()` directly here bypasses the indirect
+//   `Task::call_fast_codelet` function-pointer call inside `tsk->exec()` and eliminates the duplicate per-socket loop
+//   that previously ran inside the adaptor codelet before `apply_custom_process_rebind()`.
+// - When `!tsk->is_fast_exec` (e.g. debug printing or per-task duration stats enabled), execution falls back to the
+//   standard `tsk->exec(); Sequence::apply_custom_process_rebind(contents, tsk, info);` branch.
+inline void
+Sequence::exec_subsequence(tools::Digraph_node<Sub_sequence>* cur_ss, std::vector<const int*>& statuses)
+{
+    auto* contents = cur_ss->get_c();
+    const auto type = contents->type;
+    auto& tasks = contents->tasks;
+    auto& tasks_id = contents->tasks_id;
+
+    if (type == subseq_t::COMMUTE)
+    {
+        tasks[0]->exec();
+        const int* status = (const int*)(*tasks[0]->status_dataptr_ptr);
+        statuses[tasks_id[0]] = status;
+        if (contents->has_custom_processes)
+            Sequence::apply_custom_process_rebind(contents, tasks[0], contents->custom_processes[0]);
+        const int path = status[0];
+        if (cur_ss->get_children().size() > (size_t)path)
+            Sequence::exec_subsequence(cur_ss->get_children()[path], statuses);
+    }
+    else
+    {
+        if (!contents->has_custom_processes)
+        {
+            for (size_t p = 0; p < tasks.size(); p++)
+            {
+                tasks[p]->exec();
+                statuses[tasks_id[p]] = (const int*)(*tasks[p]->status_dataptr_ptr);
+            }
+        }
+        else
+        {
+            const auto& custom = contents->custom_processes;
+            for (size_t p = 0; p < tasks.size(); p++)
+            {
+                Task* tsk = tasks[p];
+                const auto& info = custom[p];
+                if (info.type == process_t::STD)
+                {
+                    tsk->exec();
+                }
+                else if (info.type == process_t::ADAPTOR_PULL && SPU_TASK_LIKELY(tsk->is_fast_exec))
+                {
+                    auto* adp_pull = static_cast<module::Adaptor_m_to_n*>(info.module_ptr);
+                    adp_pull->wait_pull();
+                    tsk->n_calls++;
+                    Sequence::apply_custom_process_rebind(contents, tsk, info);
+                }
+                else if (info.type == process_t::ADAPTOR_PUSH && SPU_TASK_LIKELY(tsk->is_fast_exec))
+                {
+                    auto* adp_push = static_cast<module::Adaptor_m_to_n*>(info.module_ptr);
+                    adp_push->wait_push();
+                    tsk->n_calls++;
+                    Sequence::apply_custom_process_rebind(contents, tsk, info);
+                }
+                else
+                {
+                    tsk->exec();
+                    Sequence::apply_custom_process_rebind(contents, tsk, info);
+                }
+                statuses[tasks_id[p]] = (const int*)(*tsk->status_dataptr_ptr);
+            }
+        }
+        for (auto* c : cur_ss->get_children())
+            Sequence::exec_subsequence(c, statuses);
+    }
+}
+
+inline void
+Sequence::exec_subsequence_without_statuses(tools::Digraph_node<Sub_sequence>* cur_ss)
+{
+    auto* contents = cur_ss->get_c();
+    const auto type = contents->type;
+    auto& tasks = contents->tasks;
+
+    if (type == subseq_t::COMMUTE)
+    {
+        tasks[0]->exec();
+        if (contents->has_custom_processes)
+            Sequence::apply_custom_process_rebind(contents, tasks[0], contents->custom_processes[0]);
+        const int path = ((const int*)(*tasks[0]->status_dataptr_ptr))[0];
+        if (cur_ss->get_children().size() > (size_t)path)
+            Sequence::exec_subsequence_without_statuses(cur_ss->get_children()[path]);
+    }
+    else
+    {
+        if (!contents->has_custom_processes)
+        {
+            for (auto* task : tasks)
+                task->exec();
+        }
+        else
+        {
+            const auto& custom = contents->custom_processes;
+            for (size_t p = 0; p < tasks.size(); p++)
+            {
+                Task* tsk = tasks[p];
+                const auto& info = custom[p];
+                if (info.type == process_t::STD)
+                {
+                    tsk->exec();
+                }
+                else if (info.type == process_t::ADAPTOR_PULL && SPU_TASK_LIKELY(tsk->is_fast_exec))
+                {
+                    auto* adp_pull = static_cast<module::Adaptor_m_to_n*>(info.module_ptr);
+                    adp_pull->wait_pull();
+                    tsk->n_calls++;
+                    Sequence::apply_custom_process_rebind(contents, tsk, info);
+                }
+                else if (info.type == process_t::ADAPTOR_PUSH && SPU_TASK_LIKELY(tsk->is_fast_exec))
+                {
+                    auto* adp_push = static_cast<module::Adaptor_m_to_n*>(info.module_ptr);
+                    adp_push->wait_push();
+                    tsk->n_calls++;
+                    Sequence::apply_custom_process_rebind(contents, tsk, info);
+                }
+                else
+                {
+                    tsk->exec();
+                    Sequence::apply_custom_process_rebind(contents, tsk, info);
+                }
+            }
+        }
+        for (auto* c : cur_ss->get_children())
+            Sequence::exec_subsequence_without_statuses(c);
+    }
+}
+
 void
 Sequence::_exec(const size_t tid,
                 std::function<bool(const std::vector<const int*>&)>& stop_condition,
@@ -798,28 +1058,6 @@ Sequence::_exec(const size_t tid,
             tools::Thread_pinning::pin(this->pin_objects_per_thread[tid]);
     }
 
-    std::function<void(tools::Digraph_node<Sub_sequence>*, std::vector<const int*>&)> exec_sequence =
-      [&exec_sequence](tools::Digraph_node<Sub_sequence>* cur_ss, std::vector<const int*>& statuses)
-    {
-        auto type = cur_ss->get_c()->type;
-        auto& tasks_id = cur_ss->get_c()->tasks_id;
-        auto& processes = cur_ss->get_c()->processes;
-
-        if (type == subseq_t::COMMUTE)
-        {
-            statuses[tasks_id[0]] = processes[0]();
-            const int path = statuses[tasks_id[0]][0];
-            if (cur_ss->get_children().size() > (size_t)path) exec_sequence(cur_ss->get_children()[path], statuses);
-        }
-        else
-        {
-            for (size_t p = 0; p < processes.size(); p++)
-                statuses[tasks_id[p]] = processes[p]();
-            for (auto c : cur_ss->get_children())
-                exec_sequence(c, statuses);
-        }
-    };
-
     std::vector<const int*> statuses(this->n_tasks, nullptr);
 #ifdef SPU_JULIA
     // If this sequence (or pipeline stage) contains only pure C++ tasks (!this->has_julia()) but is executed by a
@@ -833,22 +1071,93 @@ Sequence::_exec(const size_t tid,
 #endif
     try
     {
-        do
+        auto& swi_reset = this->switchers_reset[tid];
+        std::atomic<bool>* exit_loop_ptr = this->force_exit_loop.get();
+        if (!this->rt_stats)
         {
-            // force switchers reset to reinitialize the path to the last input socket
-            for (size_t s = 0; s < this->switchers_reset[tid].size(); s++)
-                this->switchers_reset[tid][s]->reset();
+            do
+            {
+                // force switchers reset to reinitialize the path to the last input socket
+                for (size_t s = 0; s < swi_reset.size(); s++)
+                    swi_reset[s]->reset();
 
-            std::fill(statuses.begin(), statuses.end(), nullptr);
-            try
+                std::fill(statuses.begin(), statuses.end(), nullptr);
+                try
+                {
+                    exec_subsequence(sequence, statuses);
+                }
+                catch (tools::processing_aborted const&)
+                {
+                    // do nothing, this is normal
+                }
+            } while (!exit_loop_ptr->load(std::memory_order_relaxed) && !stop_condition(statuses) &&
+                     !tools::Signal_handler::is_sigint());
+        }
+        else
+        {
+            auto& stage_stats = this->rt_stats_per_thread[tid];
+            auto& e2e_stats = this->pipeline_e2e_rt_stats_per_thread[tid];
+            auto& inter_stats = this->pipeline_inter_rt_stats_per_thread[tid];
+            auto& rt_state = this->rt_thread_state[tid];
+            size_t& skipped = rt_state.skipped;
+            const size_t n_skip = this->rt_stats_skip_frames;
+            uint64_t& birth_ts = rt_state.frame_birth_ts;
+            uint64_t& stage_start_ts = rt_state.stage_start_ts;
+            const bool set_birth = (!this->is_part_of_pipeline || this->is_first_pipeline_stage);
+            const bool record_e2e = this->is_last_pipeline_stage;
+            const double pace_period = set_birth ? this->rt_pacing_period_ticks : 0.0;
+            double pace_next = 0.0;
+            do
             {
-                exec_sequence(sequence, statuses);
-            }
-            catch (tools::processing_aborted const&)
-            {
-                // do nothing, this is normal
-            }
-        } while (!*force_exit_loop && !stop_condition(statuses) && !tools::Signal_handler::is_sigint());
+                // force switchers reset to reinitialize the path to the last input socket
+                for (size_t s = 0; s < swi_reset.size(); s++)
+                    swi_reset[s]->reset();
+
+                std::fill(statuses.begin(), statuses.end(), nullptr);
+                uint64_t t0 = tools::read_tsc();
+                uint64_t birth = t0;
+                if (pace_period > 0.0)
+                {
+                    // emulated sampled source: wait for the absolute deadline of this wave (no drift), and date the
+                    // frame at its nominal arrival time (if the pipeline is late, the delay counts in the E2E latency)
+                    if (pace_next == 0.0) pace_next = (double)t0;
+                    const uint64_t deadline = (uint64_t)pace_next;
+                    while (t0 < deadline)
+                        t0 = tools::read_tsc();
+                    birth = deadline;
+                    pace_next += pace_period;
+                }
+                stage_start_ts = t0;
+                if (set_birth) birth_ts = birth;
+                bool aborted = false;
+                try
+                {
+                    exec_subsequence(sequence, statuses);
+                }
+                catch (tools::processing_aborted const&)
+                {
+                    aborted = true;
+                }
+                if (!aborted)
+                {
+                    const uint64_t t1 = tools::read_tsc();
+                    if (skipped < n_skip)
+                    {
+                        skipped++;
+                    }
+                    else
+                    {
+                        stage_stats.add_sample(t1 - stage_start_ts);
+                        if (record_e2e && birth_ts != 0)
+                        {
+                            e2e_stats.add_sample(t1 - birth_ts);
+                            inter_stats.add_sample(t1 - t0);
+                        }
+                    }
+                }
+            } while (!exit_loop_ptr->load(std::memory_order_relaxed) && !stop_condition(statuses) &&
+                     !tools::Signal_handler::is_sigint());
+        }
 
         if (tools::Signal_handler::is_sigint())
             for (auto& m : this->get_modules<tools::Interface_waiting>())
@@ -902,26 +1211,6 @@ Sequence::_exec_without_statuses(const size_t tid,
             tools::Thread_pinning::pin(this->pin_objects_per_thread[tid]);
     }
 
-    std::function<void(tools::Digraph_node<Sub_sequence>*)> exec_sequence =
-      [&exec_sequence](tools::Digraph_node<Sub_sequence>* cur_ss)
-    {
-        auto type = cur_ss->get_c()->type;
-        auto& processes = cur_ss->get_c()->processes;
-
-        if (type == subseq_t::COMMUTE)
-        {
-            const int path = processes[0]()[0];
-            if (cur_ss->get_children().size() > (size_t)path) exec_sequence(cur_ss->get_children()[path]);
-        }
-        else
-        {
-            for (auto& process : processes)
-                process();
-            for (auto c : cur_ss->get_children())
-                exec_sequence(c);
-        }
-    };
-
 #ifdef SPU_JULIA
     // If this sequence (or pipeline stage) contains only pure C++ tasks (!this->has_julia()) but is executed by a
     // thread registered with the Julia runtime (e.g., the main thread or a Thread_pool_Julia stage runner, where
@@ -934,21 +1223,91 @@ Sequence::_exec_without_statuses(const size_t tid,
 #endif
     try
     {
-        do
+        auto& swi_reset = this->switchers_reset[tid];
+        std::atomic<bool>* exit_loop_ptr = this->force_exit_loop.get();
+        if (!this->rt_stats)
         {
-            // force switchers reset to reinitialize the path to the last input socket
-            for (size_t s = 0; s < this->switchers_reset[tid].size(); s++)
-                this->switchers_reset[tid][s]->reset();
+            do
+            {
+                // force switchers reset to reinitialize the path to the last input socket
+                for (size_t s = 0; s < swi_reset.size(); s++)
+                    swi_reset[s]->reset();
 
-            try
+                try
+                {
+                    exec_subsequence_without_statuses(sequence);
+                }
+                catch (tools::processing_aborted const&)
+                {
+                    // do nothing, this is normal
+                }
+            } while (!exit_loop_ptr->load(std::memory_order_relaxed) && !stop_condition() &&
+                     !tools::Signal_handler::is_sigint());
+        }
+        else
+        {
+            auto& stage_stats = this->rt_stats_per_thread[tid];
+            auto& e2e_stats = this->pipeline_e2e_rt_stats_per_thread[tid];
+            auto& inter_stats = this->pipeline_inter_rt_stats_per_thread[tid];
+            auto& rt_state = this->rt_thread_state[tid];
+            size_t& skipped = rt_state.skipped;
+            const size_t n_skip = this->rt_stats_skip_frames;
+            uint64_t& birth_ts = rt_state.frame_birth_ts;
+            uint64_t& stage_start_ts = rt_state.stage_start_ts;
+            const bool set_birth = (!this->is_part_of_pipeline || this->is_first_pipeline_stage);
+            const bool record_e2e = this->is_last_pipeline_stage;
+            const double pace_period = set_birth ? this->rt_pacing_period_ticks : 0.0;
+            double pace_next = 0.0;
+            do
             {
-                exec_sequence(sequence);
-            }
-            catch (tools::processing_aborted const&)
-            {
-                // do nothing, this is normal
-            }
-        } while (!*force_exit_loop && !stop_condition() && !tools::Signal_handler::is_sigint());
+                // force switchers reset to reinitialize the path to the last input socket
+                for (size_t s = 0; s < swi_reset.size(); s++)
+                    swi_reset[s]->reset();
+
+                uint64_t t0 = tools::read_tsc();
+                uint64_t birth = t0;
+                if (pace_period > 0.0)
+                {
+                    // emulated sampled source: wait for the absolute deadline of this wave (no drift), and date the
+                    // frame at its nominal arrival time (if the pipeline is late, the delay counts in the E2E latency)
+                    if (pace_next == 0.0) pace_next = (double)t0;
+                    const uint64_t deadline = (uint64_t)pace_next;
+                    while (t0 < deadline)
+                        t0 = tools::read_tsc();
+                    birth = deadline;
+                    pace_next += pace_period;
+                }
+                stage_start_ts = t0;
+                if (set_birth) birth_ts = birth;
+                bool aborted = false;
+                try
+                {
+                    exec_subsequence_without_statuses(sequence);
+                }
+                catch (tools::processing_aborted const&)
+                {
+                    aborted = true;
+                }
+                if (!aborted)
+                {
+                    const uint64_t t1 = tools::read_tsc();
+                    if (skipped < n_skip)
+                    {
+                        skipped++;
+                    }
+                    else
+                    {
+                        stage_stats.add_sample(t1 - stage_start_ts);
+                        if (record_e2e && birth_ts != 0)
+                        {
+                            e2e_stats.add_sample(t1 - birth_ts);
+                            inter_stats.add_sample(t1 - t0);
+                        }
+                    }
+                }
+            } while (!exit_loop_ptr->load(std::memory_order_relaxed) && !stop_condition() &&
+                     !tools::Signal_handler::is_sigint());
+        }
 
         if (tools::Signal_handler::is_sigint())
             for (auto& m : this->get_modules<tools::Interface_waiting>())
@@ -990,11 +1349,18 @@ Sequence::_exec_without_statuses(const size_t tid,
 void
 Sequence::exec(std::function<bool(const std::vector<const int*>&)> stop_condition)
 {
-    if (this->is_no_copy_mode()) this->gen_processes(true);
+    // When this Sequence is a stage inside a `Pipeline` (`this->is_part_of_pipeline == true`), `Pipeline::exec()`
+    // already calls `stage->gen_processes(true)` on all stages before starting the worker threads (just as it calls
+    // `stage->gen_processes(false)` on all stages after `thread_pool->wait()`).
+    if (this->is_no_copy_mode() && !this->is_part_of_pipeline) this->gen_processes(true);
 
+    // Only wrap stop_condition with this->is_done() when the sequence actually contains modules implementing
+    // Interface_is_done (!this->donners.empty()); otherwise this->is_done() always returns false and wrapping
+    // stop_condition would add an extra std::function virtual call + virtual is_done() call on every iteration.
+    // Capturing stop_condition by reference (&stop_condition) also keeps the lambda within std::function's SBO buffer.
     std::function<bool(const std::vector<const int*>&)> real_stop_condition;
-    if (this->auto_stop)
-        real_stop_condition = [this, stop_condition](const std::vector<const int*>& statuses)
+    if (this->auto_stop && !this->donners.empty())
+        real_stop_condition = [this, &stop_condition](const std::vector<const int*>& statuses)
         {
             bool res = stop_condition(statuses);
             return res || this->is_done();
@@ -1005,9 +1371,27 @@ Sequence::exec(std::function<bool(const std::vector<const int*>&)> stop_conditio
     std::function<void(const size_t)> func_exec = [this, &real_stop_condition](const size_t tid)
     { this->Sequence::_exec(tid + 1, real_stop_condition, this->sequences[tid + 1]); };
 
+    uint64_t t_start_tsc = 0;
+    std::chrono::steady_clock::time_point t_start_clock;
+    if (this->rt_stats && !this->is_part_of_pipeline)
+    {
+        t_start_clock = std::chrono::steady_clock::now();
+        t_start_tsc = tools::read_tsc();
+    }
+
     this->thread_pool->run(func_exec, true);
     this->_exec(0, real_stop_condition, this->sequences[0]);
     this->thread_pool->wait();
+
+    if (this->rt_stats && !this->is_part_of_pipeline)
+    {
+        const uint64_t t_stop_tsc = tools::read_tsc();
+        const auto t_stop_clock = std::chrono::steady_clock::now();
+        const uint64_t dt_ticks = t_stop_tsc - t_start_tsc;
+        const double dt_ns =
+          (double)std::chrono::duration_cast<std::chrono::nanoseconds>(t_stop_clock - t_start_clock).count();
+        if (dt_ticks > 0 && dt_ns > 0.0) this->rt_ns_per_tick = dt_ns / (double)dt_ticks;
+    }
 
     this->thread_pool->unset_func_exec();
 
@@ -1027,11 +1411,13 @@ Sequence::exec(std::function<bool(const std::vector<const int*>&)> stop_conditio
 void
 Sequence::exec(std::function<bool()> stop_condition)
 {
-    if (this->is_no_copy_mode()) this->gen_processes(true);
+    // When this Sequence is a stage inside a `Pipeline` (`this->is_part_of_pipeline == true`), `Pipeline::exec()`
+    // already calls `stage->gen_processes(true)` on all stages before starting the worker threads.
+    if (this->is_no_copy_mode() && !this->is_part_of_pipeline) this->gen_processes(true);
 
     std::function<bool()> real_stop_condition;
-    if (this->auto_stop)
-        real_stop_condition = [this, stop_condition]()
+    if (this->auto_stop && !this->donners.empty())
+        real_stop_condition = [this, &stop_condition]()
         {
             bool res = stop_condition();
             return res || this->is_done();
@@ -1042,9 +1428,27 @@ Sequence::exec(std::function<bool()> stop_condition)
     std::function<void(const size_t)> func_exec = [this, &real_stop_condition](const size_t tid)
     { this->Sequence::_exec_without_statuses(tid + 1, real_stop_condition, this->sequences[tid + 1]); };
 
+    uint64_t t_start_tsc = 0;
+    std::chrono::steady_clock::time_point t_start_clock;
+    if (this->rt_stats && !this->is_part_of_pipeline)
+    {
+        t_start_clock = std::chrono::steady_clock::now();
+        t_start_tsc = tools::read_tsc();
+    }
+
     this->thread_pool->run(func_exec, true);
     this->_exec_without_statuses(0, real_stop_condition, this->sequences[0]);
     this->thread_pool->wait();
+
+    if (this->rt_stats && !this->is_part_of_pipeline)
+    {
+        const uint64_t t_stop_tsc = tools::read_tsc();
+        const auto t_stop_clock = std::chrono::steady_clock::now();
+        const uint64_t dt_ticks = t_stop_tsc - t_start_tsc;
+        const double dt_ns =
+          (double)std::chrono::duration_cast<std::chrono::nanoseconds>(t_stop_clock - t_start_clock).count();
+        if (dt_ticks > 0 && dt_ns > 0.0) this->rt_ns_per_tick = dt_ns / (double)dt_ticks;
+    }
 
     this->thread_pool->unset_func_exec();
 
@@ -1207,6 +1611,23 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
         real_lasts_id.erase(real_lasts_id.begin() + dist);
     }
 
+    // a task that feeds 'current_task' is not a last task: it has been recorded as such if it was explored while
+    // 'current_task' was still waiting for another of its inputs (a task fed by several 'firsts'). The tasks of
+    // 'lasts' are kept (the exploration stops there), and so are the tasks that feed a switcher.
+    if (dynamic_cast<const module::Switcher*>(&current_task.get_module()) == nullptr)
+        for (auto& s : current_task.sockets)
+        {
+            if ((s->get_type() != socket_t::SIN && s->get_type() != socket_t::SFWD) || s->bound_socket == nullptr)
+                continue;
+            TA* feeder = &s->bound_socket->get_task();
+            auto it_feeder = std::find(real_lasts.begin(), real_lasts.end(), feeder);
+            if (it_feeder != real_lasts.end() && std::find(lasts.begin(), lasts.end(), feeder) == lasts.end())
+            {
+                real_lasts_id.erase(real_lasts_id.begin() + std::distance(real_lasts.begin(), it_feeder));
+                real_lasts.erase(it_feeder);
+            }
+        }
+
     if (cur_subseq->get_contents() == nullptr)
     {
         cur_subseq->set_contents(new SS());
@@ -1215,6 +1636,7 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
 
     bool is_last = true;
     tools::Digraph_node<SS>* last_subseq = nullptr;
+    size_t current_task_id = 0; // id given to 'current_task' in its sub-sequence
 
     if (auto switcher = dynamic_cast<const module::Switcher*>(&current_task.get_module()))
     {
@@ -1227,6 +1649,7 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
 
             node_commute->set_contents(new SS());
             node_commute->get_c()->tasks.push_back(&current_task);
+            current_task_id = taid;
             node_commute->get_c()->tasks_id.push_back(taid++);
             node_commute->get_c()->type = subseq_t::COMMUTE;
             ssid++;
@@ -1261,6 +1684,9 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
                                                                       t.get_n_static_input_sockets()) ||
                             (t_is_select && t.is_last_input_socket(*bs)))
                         {
+                            // a 'select' reached by its last input follows the path being explored, not the
+                            // sub-sequence recorded for its previous inputs (which can be in another path)
+                            if (t_is_select) task_subseq[&t] = { node_commute_son, ssid };
                             is_last = false;
                             last_subseq = Sequence::init_recursive<SS, TA>(task_subseq[&t].first,
                                                                            task_subseq[&t].second,
@@ -1318,6 +1744,9 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
                                                                   t.get_n_static_input_sockets()) ||
                         (t_is_select && t.is_last_input_socket(*bs)))
                     {
+                        // a 'select' reached by its last input follows the path being explored, not the
+                        // sub-sequence recorded for its previous inputs (which can be in another path)
+                        if (t_is_select) task_subseq[&t] = { node_commute, ssid };
                         is_last = false;
                         last_subseq = Sequence::init_recursive<SS, TA>(task_subseq[&t].first,
                                                                        task_subseq[&t].second,
@@ -1352,9 +1781,12 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
                 node_selector = new tools::Digraph_node<SS>({ cur_subseq }, {}, nullptr, cur_subseq->get_depth() + 1);
                 selectors.push_back({ &current_task, node_selector });
             }
+            else
+                node_selector->add_parent(cur_subseq); // the path of the last input is a parent too
 
             node_selector->set_contents(new SS());
             node_selector->get_c()->tasks.push_back(&current_task);
+            current_task_id = taid;
             node_selector->get_c()->tasks_id.push_back(taid++);
             node_selector->get_c()->type = subseq_t::SELECT;
             ssid++;
@@ -1391,6 +1823,9 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
                                                                       t.get_n_static_input_sockets()) ||
                             (t_is_select && t.is_last_input_socket(*bs)))
                         {
+                            // a 'select' reached by its last input follows the path being explored, not the
+                            // sub-sequence recorded for its previous inputs (which can be in another path)
+                            if (t_is_select) task_subseq[&t] = { node_selector_son, ssid };
                             is_last = false;
                             last_subseq = Sequence::init_recursive<SS, TA>(task_subseq[&t].first,
                                                                            task_subseq[&t].second,
@@ -1422,7 +1857,8 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
                                   { node_selector_son }, {}, nullptr, node_selector_son->get_depth() + 1);
                                 selectors.push_back({ &t, node_selector });
                             }
-                            node_selector->add_parent(node_selector_son);
+                            else
+                                node_selector->add_parent(node_selector_son);
                             node_selector_son->add_child(node_selector);
                         }
                     }
@@ -1433,6 +1869,7 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
     else // --------------------------------------------------------------------------------------------- STANDARD CASE
     {
         cur_subseq->get_c()->tasks.push_back(&current_task);
+        current_task_id = taid;
         cur_subseq->get_c()->tasks_id.push_back(taid++);
 
         if (std::find(lasts.begin(), lasts.end(), &current_task) == lasts.end())
@@ -1460,6 +1897,9 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
                                                           t.get_n_static_input_sockets()) ||
                                 (t_is_select && t.is_last_input_socket(*bs)))
                             {
+                                // a 'select' reached by its last input follows the path being explored, not the
+                                // sub-sequence recorded for its previous inputs (which can be in another path)
+                                if (t_is_select) task_subseq[&t] = { cur_subseq, ssid };
                                 is_last = false;
                                 last_subseq = Sequence::init_recursive<SS, TA>(task_subseq[&t].first,
                                                                                task_subseq[&t].second,
@@ -1491,7 +1931,8 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
                                       { cur_subseq }, {}, nullptr, cur_subseq->get_depth() + 1);
                                     selectors.push_back({ &t, node_selector });
                                 }
-                                node_selector->add_parent(cur_subseq);
+                                else
+                                    node_selector->add_parent(cur_subseq);
                                 cur_subseq->add_child(node_selector);
                             }
                         }
@@ -1522,7 +1963,9 @@ Sequence::init_recursive(tools::Digraph_node<SS>* cur_subseq,
     if (is_last && std::find(real_lasts.begin(), real_lasts.end(), &current_task) == real_lasts.end())
     {
         real_lasts.push_back(&current_task);
-        real_lasts_id.push_back(cur_subseq->get_contents()->tasks_id.back());
+        // the id of 'current_task' itself: a 'select' is not in 'cur_subseq' (the sub-sequence of the path that
+        // reached it, which can be empty, e.g. the exit of a loop)
+        real_lasts_id.push_back(current_task_id);
     }
 
     if (last_subseq)
@@ -2070,9 +2513,9 @@ Sequence::gen_processes(const bool no_copy_mode)
         {
             already_parsed_nodes.push_back(cur_node);
 
-            std::map<runtime::Task*, std::function<const int*()>> modified_tasks;
+            std::map<runtime::Task*, Custom_process_info> modified_custom_info;
             auto contents = cur_node->get_c();
-            contents->processes.clear();
+            contents->custom_processes.clear();
             contents->rebind_sockets.clear();
             contents->rebind_dataptrs.clear();
             for (auto task : contents->tasks)
@@ -2109,23 +2552,7 @@ Sequence::gen_processes(const bool no_copy_mode)
                         }
                     }
 
-                    modified_tasks[select_task] = [contents, select_task, switcher, rebind_id]() -> const int*
-                    {
-                        select_task->exec();
-                        const int* status = select_task->sockets.back()->get_dataptr<int>();
-
-                        const auto path = switcher->get_path();
-                        const auto in_dataptr = select_task->sockets[path]->_get_dataptr();
-
-                        // rebind input sockets on the fly
-                        // there should be only one output socket at this time (sout_id == 0)
-                        for (size_t sout_id = 0; sout_id < contents->rebind_sockets[rebind_id].size(); sout_id++)
-                            for (size_t sin_id = 0; sin_id < contents->rebind_sockets[rebind_id][sout_id].size();
-                                 sin_id++)
-                                contents->rebind_sockets[rebind_id][sout_id][sin_id]->dataptr = in_dataptr;
-
-                        return status;
-                    };
+                    modified_custom_info[select_task] = { process_t::SWITCHER_SELECT, (uint32_t)rebind_id, switcher };
                 }
 
                 if (dynamic_cast<module::Switcher*>(&task->get_module()) &&
@@ -2159,19 +2586,7 @@ Sequence::gen_processes(const bool no_copy_mode)
                         }
                     }
 
-                    modified_tasks[commute_task] = [contents, commute_task, switcher, rebind_id]() -> const int*
-                    {
-                        commute_task->exec();
-                        const int* status = commute_task->sockets.back()->get_dataptr<int>();
-                        const auto in_dataptr = commute_task->sockets[0]->_get_dataptr();
-                        const auto path = switcher->get_path();
-
-                        // rebind input sockets on the fly
-                        for (size_t sin_id = 0; sin_id < contents->rebind_sockets[rebind_id][path].size(); sin_id++)
-                            contents->rebind_sockets[rebind_id][path][sin_id]->dataptr = in_dataptr;
-
-                        return status;
-                    };
+                    modified_custom_info[commute_task] = { process_t::SWITCHER_COMMUTE, (uint32_t)rebind_id, switcher };
                 }
 
                 if (dynamic_cast<module::Adaptor_m_to_n*>(&task->get_module()) &&
@@ -2205,31 +2620,7 @@ Sequence::gen_processes(const bool no_copy_mode)
                         }
                     }
 
-                    modified_tasks[pull_task] = [contents, pull_task, adp_pull, rebind_id]() -> const int*
-                    {
-                        // active or passive waiting here
-                        pull_task->exec();
-                        const int* status = pull_task->sockets.back()->get_dataptr<int>();
-
-                        // rebind input sockets on the fly
-                        for (size_t sin_id = 0; sin_id < contents->rebind_sockets[rebind_id].size(); sin_id++)
-                        {
-                            if (contents->rebind_sockets[rebind_id][sin_id].size() > 1)
-                            {
-                                // we start to 1 because the rebinding of the 'pull_task' is made in the
-                                // 'pull_task->exec()' call (this way the debug mode is still working)
-                                auto swap_buff = contents->rebind_sockets[rebind_id][sin_id][1]->_get_dataptr();
-                                auto buff = adp_pull->get_filled_buffer(sin_id, swap_buff);
-                                contents->rebind_sockets[rebind_id][sin_id][1]->dataptr = buff;
-                                // for the next tasks the same buffer 'buff' is required, an easy mistake is to re-swap
-                                // and the data will be false, this is why we just bind 'buff'
-                                for (size_t ta = 2; ta < contents->rebind_sockets[rebind_id][sin_id].size(); ta++)
-                                    contents->rebind_sockets[rebind_id][sin_id][ta]->dataptr = buff;
-                            }
-                        }
-                        adp_pull->wake_up_pusher();
-                        return status;
-                    };
+                    modified_custom_info[pull_task] = { process_t::ADAPTOR_PULL, (uint32_t)rebind_id, adp_pull };
                 }
 
                 if (dynamic_cast<module::Adaptor_m_to_n*>(&task->get_module()) &&
@@ -2266,47 +2657,31 @@ Sequence::gen_processes(const bool no_copy_mode)
                             contents->rebind_dataptrs[rebind_id].push_back(dataptrs);
                         }
 
-                    modified_tasks[push_task] = [contents, push_task, adp_push, rebind_id]() -> const int*
-                    {
-                        // active or passive waiting here
-                        push_task->exec();
-                        const int* status = push_task->sockets.back()->get_dataptr<int>();
-                        // rebind output sockets on the fly
-                        for (size_t sout_id = 0; sout_id < contents->rebind_sockets[rebind_id].size(); sout_id++)
-                        {
-                            // we start to 1 because the rebinding of the 'push_task' is made in the
-                            // 'push_task->exec()' call (this way the debug mode is still working)
-                            auto swap_buff = contents->rebind_sockets[rebind_id][sout_id][1]->_get_dataptr();
-                            auto buff = adp_push->get_empty_buffer(sout_id, swap_buff);
-                            contents->rebind_sockets[rebind_id][sout_id][1]->dataptr = buff;
-                            // the output socket linked to the push adp can have more than one socket bound and so
-                            // we have to rebind all the input sokects bound to the current output socket
-                            for (size_t ta = 2; ta < contents->rebind_sockets[rebind_id][sout_id].size(); ta++)
-                                contents->rebind_sockets[rebind_id][sout_id][ta]->dataptr = buff;
-                        }
-                        adp_push->wake_up_puller();
-                        return status;
-                    };
+                    modified_custom_info[push_task] = { process_t::ADAPTOR_PUSH, (uint32_t)rebind_id, adp_push };
                 }
             }
 
+            contents->has_custom_processes = !modified_custom_info.empty();
             for (auto task : contents->tasks)
-                if (modified_tasks.count(task))
-                    contents->processes.push_back(modified_tasks[task]);
+                if (modified_custom_info.count(task))
+                    contents->custom_processes.push_back(modified_custom_info[task]);
                 else
-                    contents->processes.push_back(
-                      [task]() -> const int*
-                      {
-                          task->exec();
-                          const int* status = task->sockets.back()->get_dataptr<int>();
-                          return status;
-                      });
+                    contents->custom_processes.push_back({ process_t::STD, 0, nullptr });
 
             for (auto c : cur_node->get_children())
                 gen_processes_recursive(c, already_parsed_nodes);
         }
     };
 
+    // Pin each thread `thread_id` before running `gen_processes_recursive` and unpin afterwards for two reasons:
+    // 1. NUMA & L1/L2 Cache First-Touch Policy: `gen_processes_recursive` allocates and populates the per-thread
+    //    `custom_processes`, `rebind_sockets`, and `rebind_dataptrs` vectors inside each `Sub_sequence` node of
+    //    `this->sequences[thread_id]`. Pinning the thread to `puids[thread_id]` / `pin_objects_per_thread[thread_id]`
+    //    ensures those memory pages and cache lines are first-touched on the target physical core / NUMA node.
+    // 2. Unpinning Invariant of `Sequence::init()`: `Sequence::init()` pins the calling thread to thread 0 at the
+    //    start of initialization (`Sequence.cpp:479`) and relies on `this->gen_processes()` (`Sequence.cpp:591`) to
+    //    call `Thread_pinning::unpin()` at the end of this loop (especially when `n_threads == 1` and `tasks_inplace`,
+    //    where `Sequence::replicate()` does not execute its `tid < n_threads - 1` loops).
     size_t thread_id = 0;
     for (auto& sequence : this->sequences)
     {
@@ -2765,4 +3140,85 @@ Sequence::has_julia() const
 #else
     return false;
 #endif /* SPU_JULIA */
+}
+
+void
+Sequence::set_rt_stats(const bool rt_stats, const size_t n_skip_frames)
+{
+    this->rt_stats = rt_stats;
+    this->rt_stats_skip_frames = n_skip_frames;
+}
+
+bool
+Sequence::is_rt_stats() const
+{
+    return this->rt_stats;
+}
+
+size_t
+Sequence::get_rt_stats_skip_frames() const
+{
+    return this->rt_stats_skip_frames;
+}
+
+void
+Sequence::reset_rt_stats()
+{
+    for (auto& s : this->rt_stats_per_thread)
+        s.reset();
+    for (auto& s : this->pipeline_e2e_rt_stats_per_thread)
+        s.reset();
+    for (auto& s : this->pipeline_inter_rt_stats_per_thread)
+        s.reset();
+    for (auto& st : this->rt_thread_state)
+        st = Rt_thread_state();
+}
+
+const std::vector<tools::Rt_stats>&
+Sequence::get_rt_stats_per_thread() const
+{
+    return this->rt_stats_per_thread;
+}
+
+const std::vector<tools::Rt_stats>&
+Sequence::get_pipeline_e2e_rt_stats_per_thread() const
+{
+    return this->pipeline_e2e_rt_stats_per_thread;
+}
+
+const std::vector<tools::Rt_stats>&
+Sequence::get_pipeline_inter_rt_stats_per_thread() const
+{
+    return this->pipeline_inter_rt_stats_per_thread;
+}
+
+void
+Sequence::set_rt_pacing(const double period_ns)
+{
+    this->rt_pacing_period_ns = period_ns > 0.0 ? period_ns : 0.0;
+    this->rt_pacing_period_ticks = 0.0;
+    if (this->rt_pacing_period_ns > 0.0)
+    {
+        // calibrate the tick rate of `tools::read_tsc()` against the wall clock (20 ms, error << 0.1%)
+        const auto w0 = std::chrono::steady_clock::now();
+        const uint64_t c0 = tools::read_tsc();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const uint64_t c1 = tools::read_tsc();
+        const auto w1 = std::chrono::steady_clock::now();
+        const double dt_ns = (double)std::chrono::duration_cast<std::chrono::nanoseconds>(w1 - w0).count();
+        if (c1 > c0 && dt_ns > 0.0)
+            this->rt_pacing_period_ticks = this->rt_pacing_period_ns * (double)(c1 - c0) / dt_ns;
+    }
+}
+
+double
+Sequence::get_rt_pacing() const
+{
+    return this->rt_pacing_period_ns;
+}
+
+double
+Sequence::get_rt_ns_per_tick() const
+{
+    return this->rt_ns_per_tick;
 }

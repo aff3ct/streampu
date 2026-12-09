@@ -81,7 +81,8 @@ Pipeline
   saved_firsts_tasks_id(sep_stages.size()),
   saved_lasts_tasks_id(sep_stages.size()),
   bound_adaptors(false),
-  auto_stop(true)
+  auto_stop(true),
+  rt_stats(false)
 {
     this->init<runtime::Task>(
       firsts, lasts, sep_stages, n_threads, synchro_buffer_sizes, synchro_active_waiting, thread_pinning, puids
@@ -104,7 +105,8 @@ Pipeline
   saved_firsts_tasks_id(sep_stages.size()),
   saved_lasts_tasks_id(sep_stages.size()),
   bound_adaptors(false),
-  auto_stop(true)
+  auto_stop(true),
+  rt_stats(false)
 {
     std::vector<std::tuple<std::vector<runtime::Task*>, std::vector<runtime::Task*>, std::vector<runtime::Task*>>>
       sep_stages_bis;
@@ -218,7 +220,8 @@ Pipeline
   saved_firsts_tasks_id(sep_stages.size()),
   saved_lasts_tasks_id(sep_stages.size()),
   bound_adaptors(false),
-  auto_stop(true)
+  auto_stop(true),
+  rt_stats(false)
 {
     this->init<runtime::Task>(firsts,
 	                          lasts,
@@ -246,7 +249,8 @@ Pipeline
   saved_firsts_tasks_id(sep_stages.size()),
   saved_lasts_tasks_id(sep_stages.size()),
   bound_adaptors(false),
-  auto_stop(true)
+  auto_stop(true),
+  rt_stats(false)
 {
     std::vector<std::tuple<std::vector<runtime::Task*>, std::vector<runtime::Task*>, std::vector<runtime::Task*>>>
       sep_stages_bis;
@@ -360,6 +364,15 @@ std::vector<Sequence*>
 Pipeline::get_stages()
 {
     std::vector<Sequence*> stages;
+    for (auto& stage : this->stages)
+        stages.push_back(stage.get());
+    return stages;
+}
+
+std::vector<const Sequence*>
+Pipeline::get_stages() const
+{
+    std::vector<const Sequence*> stages;
     for (auto& stage : this->stages)
         stages.push_back(stage.get());
     return stages;
@@ -562,6 +575,12 @@ void Pipeline
             throw tools::control_flow_error(__FILE__, __LINE__, __func__, message.str());
         }
         this->stages[s]->is_part_of_pipeline = true;
+    }
+
+    if (!this->stages.empty())
+    {
+        this->stages.front()->is_first_pipeline_stage = true;
+        this->stages.back()->is_last_pipeline_stage = true;
     }
 
     // verify that the sequential sequence is equivalent to the pipeline sequence
@@ -1046,13 +1065,6 @@ Pipeline::_bind_adaptors(const bool bind_adaptors)
                     auto ss = this->stages[sta]->sequences[t]->get_contents();
                     assert(ss != nullptr);
                     ss->tasks.insert(ss->tasks.begin(), task_pull);
-                    ss->processes.insert(ss->processes.begin(),
-                                         [task_pull]() -> const int*
-                                         {
-                                             task_pull->exec();
-                                             const int* status = task_pull->sockets.back()->get_dataptr<const int>();
-                                             return status;
-                                         });
                     this->stages[sta]->update_tasks_id(t);
                 }
                 this->stages[sta]->firsts_tasks_id.clear();
@@ -1078,13 +1090,6 @@ Pipeline::_bind_adaptors(const bool bind_adaptors)
                     auto ss = this->stages[sta]->get_last_subsequence(t);
                     assert(ss != nullptr);
                     ss->tasks.push_back(task_push);
-                    ss->processes.push_back(
-                      [task_push]() -> const int*
-                      {
-                          task_push->exec();
-                          const int* status = task_push->sockets.back()->get_dataptr<const int>();
-                          return status;
-                      });
                     last_task_id = ss->tasks_id[ss->tasks_id.size() - 1] + 1;
                     ss->tasks_id.push_back(last_task_id);
                 }
@@ -1162,7 +1167,6 @@ Pipeline::_unbind_adaptors(const bool bind_orphans)
                     auto ss = this->stages[sta]->sequences[t]->get_contents();
                     assert(ss != nullptr);
                     ss->tasks.erase(ss->tasks.begin());
-                    ss->processes.erase(ss->processes.begin());
                     this->stages[sta]->update_tasks_id(t);
                 }
                 this->stages[sta]->firsts_tasks_id = this->saved_firsts_tasks_id[sta];
@@ -1182,7 +1186,6 @@ Pipeline::_unbind_adaptors(const bool bind_orphans)
                     auto ss = this->stages[sta]->get_last_subsequence(t);
                     assert(ss != nullptr);
                     ss->tasks.pop_back();
-                    ss->processes.pop_back();
                     ss->tasks_id.pop_back();
                 }
                 this->stages[sta]->lasts_tasks_id = this->saved_lasts_tasks_id[sta];
@@ -1275,6 +1278,23 @@ Pipeline::exec(const std::vector<std::function<bool(const std::vector<const int*
             }
     };
 
+    // Configure zero-copy processes (`stage->gen_processes(true)`) across ALL pipeline stages BEFORE launching the
+    // worker threads (`thread_pool->run`). Symmetric with the `stage->gen_processes(false)` loop at the end of
+    // `Pipeline::exec()`, this guarantees that both ends of every inter-stage `Adaptor_m_to_n`
+    // (`set_no_copy_push(true)` on upstream stage `s` and `set_no_copy_pull(true)` on downstream stage `s + 1`, setting
+    // `*shared_no_copy_flags == 0x3`) and all stages' initial `rebind_dataptrs` are initialized before any stage thread
+    // starts pushing or pulling frames.
+    for (auto& stage : this->stages)
+        if (stage->is_no_copy_mode()) stage->gen_processes(true);
+
+    uint64_t t_start_tsc = 0;
+    std::chrono::steady_clock::time_point t_start_clock;
+    if (this->rt_stats)
+    {
+        t_start_clock = std::chrono::steady_clock::now();
+        t_start_tsc = tools::read_tsc();
+    }
+
     this->thread_pool->run(func_exec, true);
     stages[stages.size() - 1]->exec(stop_conditions[stop_conditions.size() - 1]);
 
@@ -1284,6 +1304,22 @@ Pipeline::exec(const std::vector<std::function<bool(const std::vector<const int*
             m->cancel_waiting();
 
     this->thread_pool->wait();
+
+    if (this->rt_stats)
+    {
+        const uint64_t t_stop_tsc = tools::read_tsc();
+        const auto t_stop_clock = std::chrono::steady_clock::now();
+        const uint64_t dt_ticks = t_stop_tsc - t_start_tsc;
+        const double dt_ns =
+          (double)std::chrono::duration_cast<std::chrono::nanoseconds>(t_stop_clock - t_start_clock).count();
+        if (dt_ticks > 0 && dt_ns > 0.0)
+        {
+            const double ns_per_tick = dt_ns / (double)dt_ticks;
+            for (auto& stage : this->stages)
+                stage->rt_ns_per_tick = ns_per_tick;
+        }
+    }
+
     this->thread_pool->unset_func_exec();
     // ----------------------------------------------------------------------------------------------------------------
 
@@ -1349,6 +1385,23 @@ Pipeline::exec(const std::vector<std::function<bool()>>& stop_conditions)
             }
     };
 
+    // Configure zero-copy processes (`stage->gen_processes(true)`) across ALL pipeline stages BEFORE launching the
+    // worker threads (`thread_pool->run`). Symmetric with the `stage->gen_processes(false)` loop at the end of
+    // `Pipeline::exec()`, this guarantees that both ends of every inter-stage `Adaptor_m_to_n`
+    // (`set_no_copy_push(true)` on upstream stage `s` and `set_no_copy_pull(true)` on downstream stage `s + 1`, setting
+    // `*shared_no_copy_flags == 0x3`) and all stages' initial `rebind_dataptrs` are initialized before any stage thread
+    // starts pushing or pulling frames.
+    for (auto& stage : this->stages)
+        if (stage->is_no_copy_mode()) stage->gen_processes(true);
+
+    uint64_t t_start_tsc = 0;
+    std::chrono::steady_clock::time_point t_start_clock;
+    if (this->rt_stats)
+    {
+        t_start_clock = std::chrono::steady_clock::now();
+        t_start_tsc = tools::read_tsc();
+    }
+
     this->thread_pool->run(func_exec, true);
     stages[stages.size() - 1]->exec(stop_conditions[stop_conditions.size() - 1]);
 
@@ -1358,6 +1411,22 @@ Pipeline::exec(const std::vector<std::function<bool()>>& stop_conditions)
             m->cancel_waiting();
 
     this->thread_pool->wait();
+
+    if (this->rt_stats)
+    {
+        const uint64_t t_stop_tsc = tools::read_tsc();
+        const auto t_stop_clock = std::chrono::steady_clock::now();
+        const uint64_t dt_ticks = t_stop_tsc - t_start_tsc;
+        const double dt_ns =
+          (double)std::chrono::duration_cast<std::chrono::nanoseconds>(t_stop_clock - t_start_clock).count();
+        if (dt_ticks > 0 && dt_ns > 0.0)
+        {
+            const double ns_per_tick = dt_ns / (double)dt_ticks;
+            for (auto& stage : this->stages)
+                stage->rt_ns_per_tick = ns_per_tick;
+        }
+    }
+
     this->thread_pool->unset_func_exec();
     // ----------------------------------------------------------------------------------------------------------------
 
@@ -1575,6 +1644,73 @@ bool
 Pipeline::is_auto_stop() const
 {
     return this->auto_stop;
+}
+
+void
+Pipeline::set_rt_stats(const bool rt_stats, const size_t n_skip_frames)
+{
+    this->rt_stats = rt_stats;
+    for (auto& stage : this->stages)
+        stage->set_rt_stats(rt_stats, n_skip_frames);
+
+    for (size_t sta = 0; sta < this->adaptors.size(); sta++)
+    {
+        auto& stage_push = *this->stages[sta];
+        const auto n_threads_push = stage_push.get_n_threads();
+        for (size_t t = 0; t < n_threads_push; t++)
+        {
+            module::Adaptor_m_to_n* cur_adp = this->adaptors[sta].first[t].get();
+            if (rt_stats)
+                cur_adp->set_push_rt_stats_ptrs(&stage_push.rt_thread_state[t].frame_birth_ts,
+                                                &stage_push.rt_thread_state[t].stage_start_ts);
+            else
+                cur_adp->set_push_rt_stats_ptrs(nullptr, nullptr);
+        }
+
+        auto& stage_pull = *this->stages[sta + 1];
+        const auto n_threads_pull = stage_pull.get_n_threads();
+        for (size_t t = 0; t < n_threads_pull; t++)
+        {
+            module::Adaptor_m_to_n* cur_adp =
+              (t > 0) ? this->adaptors[sta].second[t - 1].get() : this->adaptors[sta].first[0].get();
+            if (rt_stats)
+                cur_adp->set_pull_rt_stats_ptrs(&stage_pull.rt_thread_state[t].frame_birth_ts,
+                                                &stage_pull.rt_thread_state[t].stage_start_ts);
+            else
+                cur_adp->set_pull_rt_stats_ptrs(nullptr, nullptr);
+        }
+    }
+}
+
+bool
+Pipeline::is_rt_stats() const
+{
+    return this->rt_stats;
+}
+
+size_t
+Pipeline::get_rt_stats_skip_frames() const
+{
+    return this->stages.empty() ? 0 : this->stages[0]->get_rt_stats_skip_frames();
+}
+
+void
+Pipeline::set_rt_pacing(const double period_ns)
+{
+    if (!this->stages.empty()) this->stages[0]->set_rt_pacing(period_ns);
+}
+
+double
+Pipeline::get_rt_pacing() const
+{
+    return this->stages.empty() ? 0.0 : this->stages[0]->get_rt_pacing();
+}
+
+void
+Pipeline::reset_rt_stats()
+{
+    for (auto& stage : this->stages)
+        stage->reset_rt_stats();
 }
 
 size_t

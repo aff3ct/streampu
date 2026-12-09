@@ -34,7 +34,7 @@ using namespace spu;
 int main(int argc, char** argv)
 {
     tools::Signal_handler::init();
-    tools::Julia::init(256); // starts libjulia if needed and allocates 256 GC root slots per thread
+    tools::Julia::init(256); // starts libjulia if needed and allocates 256 initial GC root slots per thread
 
     // ... build and execute StreamPU sequences or pipelines ...
 
@@ -44,11 +44,16 @@ int main(int argc, char** argv)
 ```
 
 !!! note
-    `tools::Julia::init()` automatically calls `jl_init()` if the Julia engine
-    is not already running, compiles `StreamPU`'s internal GC-rooting helpers,
-    and **preserves any pre-existing `SIGINT` handler** (such as
-    `tools::Signal_handler::init()`) so `Ctrl+C` cleanly interrupts running
-    sequences and pipelines.
+    `tools::Julia::init(n_proxies_init)` automatically calls `jl_init()` if the
+    Julia engine is not already running, compiles `StreamPU`'s internal
+    GC-rooting helpers, and **preserves any pre-existing `SIGINT` handler**
+    (such as `tools::Signal_handler::init()`) so `Ctrl+C` cleanly interrupts
+    running sequences and pipelines. The `n_proxies_init` parameter (`256` by
+    default, queried via `tools::Julia::get_n_proxies_init()`) sets the
+    **initial** number of GC root slots allocated per thread; if a thread
+    exceeds this capacity at runtime, its GC root frame is automatically
+    reallocated with double the capacity ($2\times$, $4\times$, etc., with the
+    current thread's capacity queried via `tools::Julia::get_n_proxies()`).
 
 ---
 
@@ -191,13 +196,79 @@ filter.create_codelet(t, R""""(
 
 #### Safe vs. Unsafe Invocation (`set_jl_safety`)
 
-- **`mod.set_jl_safety(true)`** *(default)*: Invokes codelets inside a Julia
-  `try ... catch` wrapper (`StreamPU.safe_call`). Any uncaught Julia exception
-  is formatted with its full Julia stacktrace and rethrown in C++ as a
-  `spu::tools::runtime_error`. Recommended during development and debugging.
-- **`mod.set_jl_safety(false)`**: Calls `jl_call` directly without exception
-  wrapping, reducing C++-to-Julia call overhead below ~100 ns. Recommended for
-  validated hot loops and benchmarks.
+- **`mod.set_jl_safety(true)`** *(default)*: Invokes codelets through a
+  specialized `@cfunction` `try ... catch` trampoline (or `StreamPU.safe_call`
+  if compiled without `SPU_JULIA_TRAMPOLINE`) with ~40 ns call overhead. Any
+  uncaught Julia exception is formatted with its full Julia stacktrace and
+  rethrown in C++ as a `spu::tools::julia_error`. Recommended during
+  development and debugging.
+- **`mod.set_jl_safety(false)`**: Invokes codelets through a specialized
+  `@cfunction` native C trampoline (or `jl_call` if compiled without
+  `SPU_JULIA_TRAMPOLINE`) using cached zero-copy socket `Array` descriptors without
+  exception wrapping, reducing C++-to-Julia call overhead to ~30 ns. Recommended
+  for validated hot loops and benchmarks.
+
+#### Allocation Check of the Codelets (`tools::Julia::check_allocs`)
+
+A codelet that allocates on the Julia heap eventually triggers the garbage
+collector, and a collection stops **every** thread that runs Julia code: one
+allocating codelet degrades the latency of all the Julia stages. `StreamPU` can
+tell which codelets may allocate, before the chain is deployed. The check relies
+on the optional [`AllocCheck.jl`](https://github.com/JuliaLang/AllocCheck.jl)
+package (`julia -e 'using Pkg; Pkg.add("AllocCheck")'`).
+
+- **Automatic check (safe mode)**: when the trampoline of a codelet is compiled
+  (at the first execution of its task), the codelet of a module in safe mode is
+  analyzed for the exact argument types it is bound with. Nothing is printed if
+  the codelet is allocation-free; otherwise a warning lists the sites on
+  `std::clog`:
+
+    ```
+    (WW) Julia codelet 'decode' may allocate (2 allocation(s), 0 dynamic dispatch(es), 0 runtime call(s)): a collection stops every thread that runs Julia code.
+        allocation of Memory{Float32} in decode, line 22
+        allocation of Vector{Float32} in decode, line 22
+    ```
+
+- **Explicit check**: `tools::Julia::check_allocs()` (or
+  `StreamPU.check_allocs()` from Julia) analyzes every codelet compiled so far,
+  **whatever the safety of its module**, prints one report per codelet and
+  returns the number of codelets that may allocate.
+  `tools::Julia::check_allocs("decode")` restricts the check to the codelets
+  whose Julia function is named `decode` (an unknown name is an error). Call it
+  after a warm-up, while no sequence is running.
+- **Mode**: `tools::Julia::set_alloc_check("off" | "safe" | "all")` or the
+  `SPU_JL_ALLOC_CHECK` environment variable select the codelets that are
+  checked when they are compiled (`"safe"` by default, `"all"` also checks the
+  modules in unsafe mode).
+- **Garbage collector counters**: `tools::Julia::gc_stats()` in C++ (or
+  `StreamPU.gc_stats()` in Julia code, where `StreamPU` is the Julia module
+  that the runtime defines in `Main`) returns the number of collections, the
+  pause time and the bytes allocated since the runtime was started. Subtract two snapshots
+  taken around `Sequence::exec` to know what the collector really did.
+
+```cpp
+sequence.exec([]() { return true; }); // warm-up: compiles the codelets
+const auto before = tools::Julia::gc_stats();
+sequence.exec(stop_condition);
+const auto after = tools::Julia::gc_stats();
+std::cout << (after.n_collections - before.n_collections) << " collection(s)" << std::endl;
+
+const size_t n_may_allocate = tools::Julia::check_allocs(); // every codelet, report on std::cout
+const bool decode_is_clean = tools::Julia::check_allocs("decode") == 0; // one Julia function
+```
+
+!!! note "What the check proves, and what it does not"
+    - An allocation-free report is a **proof** for the bound argument types
+      (exception paths excluded): the codelet never triggers the collector.
+    - The analysis is static and **conservative**: a guarded path that is never
+      taken in steady state (a buffer resized on a configuration change, the
+      aliasing fallback of a broadcast) is reported too. The counters of
+      `gc_stats()` tell whether such a path is taken.
+    - The check takes one to two seconds per codelet (plus the loading of
+      `AllocCheck.jl`) during the first execution of the task: warm the chain
+      up before measuring, or disable the check (`"off"`).
+    - Foreign code called through `ccall` is not analyzed, and allocation-free
+      does not mean constant time.
 
 ---
 
@@ -214,7 +285,8 @@ filter.create_codelet(t, R""""(
     2. **Zero heap allocation in codelets**: Mutate output/forward sockets
        in-place and pre-allocate temporary arrays inside a `Stateful_Julia`
        workspace (`shared = false`) so hot loops do not trigger stop-the-world
-       GC sweeps.
+       GC sweeps. `tools::Julia::check_allocs()` tells which codelets may
+       allocate (see above).
     3. **JIT warmup & `precompile`**: The first execution compiles Julia methods
        with LLVM. Run a warmup iteration or add explicit `precompile(my_task,
        (...))` directives at the bottom of your `.jl` files before measuring
@@ -265,6 +337,8 @@ support `-J` (`--jl-safe`) to test safe exception wrapping and `-E`
       -c, --copy-mode       Enable to copy data in sequence (performance will be reduced)         [false]
       -b, --step-by-step    Enable step-by-step sequence execution (performance will be reduced)  [false]
       -p, --print-stats     Enable to print per task statistics (performance will be reduced)     [false]
+      -r, --rt-stats        Enable real-time sequence latency & jitter statistics                 [false]
+      -R, --rt-skip         Number of initial frames per thread to skip in RT statistics          [0]
       -J, --jl-safe         Enable Julia safe mode (throw exceptions to C++)                      [false]
       -E, --jl-extern       Evaluate the Julia code from an external file                         [false]
       -g, --debug           Enable task debug mode (print socket data)                            [false]
@@ -301,6 +375,8 @@ support `-J` (`--jl-safe`) to test safe exception wrapping and `-E`
       -c, --copy-mode       Enable to copy data in sequence (performance will be reduced)         [false]
       -b, --step-by-step    Enable step-by-step sequence execution (performance will be reduced)  [false]
       -p, --print-stats     Enable to print per task statistics (performance will be reduced)     [false]
+      -r, --rt-stats        Enable real-time sequence latency & jitter statistics                 [false]
+      -R, --rt-skip         Number of initial frames per thread to skip in RT statistics          [0]
       -J, --jl-safe         Enable Julia safe mode (throw exceptions to C++)                      [false]
       -E, --jl-extern       Evaluate the Julia code from an external file                         [false]
       -g, --debug           Enable task debug mode (print socket data)                            [false]
@@ -464,5 +540,28 @@ usage: ./bin/test-simple-pipeline-julia [options]
   -H, --hybrid          Mix C++ Incrementer and Julia Stateless_Julia stages                  [false]
   -G, --gc-stress       Allocate temporary Julia arrays to stress-test multi-stage GC         [false]
   -W, --warmup          Run a 1-stream warmup execution before the main execution             [false]
+  -r, --rt-stats        Enable real-time pipeline latency & jitter statistics                 [false]
+  -R, --rt-skip         Number of initial frames per thread to skip in RT statistics          [0]
   -h, --help            This help                                                             [false]
+```
+
+---
+
+### Runtime Overhead & Real-Time Jitter Micro-Benchmarks
+
+When `StreamPU` is compiled with `-DSPU_LINK_JULIA=ON`, the two unified micro-benchmarks in `tests/benchmarks/` automatically activate the `JL_UNSAFE` (`jl_safe = false`, `@cfunction` fast trampoline) and `JL_SAFE` (`jl_safe = true`, exception-catching trampoline) columns alongside native `CPP`, isolating the pure C++-to-Julia codelet invocation overhead and reporting Real-Time (RT) frame latency percentiles (`P50` to `P99.99` and `MAX`):
+
+- `./bin/benchmark-sequence-overhead` (`tests/benchmarks/sequence_overhead.cpp`): Compares `CPP`, `JL_UNSAFE`, and `JL_SAFE` side by side (with 2 rows per case: `ns/stm` and `ns/tsk`), or displays the full HDR RT percentile distribution when a single backend is selected (`-b JL_UNSAFE`).
+- `./bin/benchmark-pipeline-overhead` (`tests/benchmarks/pipeline_overhead.cpp`): Evaluates `CPP`, `JL_UNSAFE`, and `JL_SAFE` multi-stage pipelines (with 2 rows per case: `E2E ns/stm` and `STG ns/tsk`), or displays the full HDR RT percentile distribution when a single backend is selected (`-b JL_UNSAFE`).
+
+See the dedicated [Runtime Overhead Benchmarks](benchmark_overhead.md) page for detailed diagrams and analysis.
+
+```bash
+# Multi-backend average comparison (CPP vs JL_UNSAFE vs JL_SAFE):
+./bin/benchmark-sequence-overhead -e 300000 -d 64 -b CPP,JL_UNSAFE,JL_SAFE
+./bin/benchmark-pipeline-overhead -e 50000 -d 64 -b CPP,JL_UNSAFE,JL_SAFE
+
+# Single-backend full RT percentiles (STD, P50, P99, P99.9, P99.99, MAX):
+./bin/benchmark-sequence-overhead -e 300000 -d 64 -b JL_UNSAFE
+./bin/benchmark-pipeline-overhead -e 50000 -d 64 -b JL_UNSAFE
 ```
