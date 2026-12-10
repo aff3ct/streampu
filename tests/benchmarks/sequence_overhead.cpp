@@ -246,9 +246,9 @@ get_julia_empty_fn_name(const size_t n_scks)
 
 enum class Sck_dir : uint8_t
 {
-    IN,
-    OUT,
-    FWD
+    SIN,
+    SOUT,
+    SFWD
 };
 
 static std::unique_ptr<module::Module>
@@ -272,9 +272,9 @@ make_empty_module(const std::string& backend,
         t.set_replicability(true);
         for (size_t s = 0; s < n_scks; s++)
         {
-            if (socket_spec[s].first == Sck_dir::IN)
+            if (socket_spec[s].first == Sck_dir::SIN)
                 mdl->create_socket_in<uint8_t>(t, socket_spec[s].second, data_length);
-            else if (socket_spec[s].first == Sck_dir::OUT)
+            else if (socket_spec[s].first == Sck_dir::SOUT)
                 mdl->create_socket_out<uint8_t>(t, socket_spec[s].second, data_length);
             else
                 mdl->create_socket_fwd<uint8_t>(t, socket_spec[s].second, data_length);
@@ -292,9 +292,9 @@ make_empty_module(const std::string& backend,
     t.set_replicability(true);
     for (size_t s = 0; s < n_scks; s++)
     {
-        if (socket_spec[s].first == Sck_dir::IN)
+        if (socket_spec[s].first == Sck_dir::SIN)
             mdl->create_socket_in<uint8_t>(t, socket_spec[s].second, data_length);
-        else if (socket_spec[s].first == Sck_dir::OUT)
+        else if (socket_spec[s].first == Sck_dir::SOUT)
             mdl->create_socket_out<uint8_t>(t, socket_spec[s].second, data_length);
         else
             mdl->create_socket_fwd<uint8_t>(t, socket_spec[s].second, data_length);
@@ -422,24 +422,24 @@ build_chain(const std::vector<std::string>& backends,
             {
                 const std::string sname = "s" + std::to_string(s);
                 if (i == 0)
-                    spec.push_back({ Sck_dir::OUT, sname });
+                    spec.push_back({ Sck_dir::SOUT, sname });
                 else if (i + 1 < chain_len)
-                    spec.push_back({ Sck_dir::FWD, sname });
+                    spec.push_back({ Sck_dir::SFWD, sname });
                 else
-                    spec.push_back({ Sck_dir::IN, sname });
+                    spec.push_back({ Sck_dir::SIN, sname });
             }
         }
         else if (topology == "SINOUT")
         {
             if (i == 0)
-                spec.push_back({ Sck_dir::OUT, "s0" });
+                spec.push_back({ Sck_dir::SOUT, "s0" });
             else if (i + 1 < chain_len)
             {
-                spec.push_back({ Sck_dir::IN, "s0" });
-                spec.push_back({ Sck_dir::OUT, "s1" });
+                spec.push_back({ Sck_dir::SIN, "s0" });
+                spec.push_back({ Sck_dir::SOUT, "s1" });
             }
             else
-                spec.push_back({ Sck_dir::IN, "s0" });
+                spec.push_back({ Sck_dir::SIN, "s0" });
         }
 
         out.mods[i] = make_empty_module(backends[i], spec, data_length, n_frames, n_frames_per_wave, capture_mode);
@@ -1109,7 +1109,7 @@ main(int argc, char** argv)
         std::vector<Seq_bench_result> row_vals;
         for (const auto& b : backends)
         {
-            std::unique_ptr<module::Module> src = make_empty_module(b, { { Sck_dir::OUT, "data" } }, data_length);
+            std::unique_ptr<module::Module> src = make_empty_module(b, { { Sck_dir::SOUT, "data" } }, data_length);
             module::Stateless ctrl_gen;
             auto& t_ctrl = ctrl_gen.create_task("exec");
             auto s_ctrl = ctrl_gen.create_socket_out<int8_t>(t_ctrl, "ctrl", 1);
@@ -1124,10 +1124,10 @@ main(int argc, char** argv)
 
             module::Switcher switcher(2, data_length, typeid(uint8_t));
             std::unique_ptr<module::Module> branch0 =
-              make_empty_module(b, { { Sck_dir::IN, "in" }, { Sck_dir::OUT, "out" } }, data_length);
+              make_empty_module(b, { { Sck_dir::SIN, "in" }, { Sck_dir::SOUT, "out" } }, data_length);
             std::unique_ptr<module::Module> branch1 =
-              make_empty_module(b, { { Sck_dir::IN, "in" }, { Sck_dir::OUT, "out" } }, data_length);
-            std::unique_ptr<module::Module> snk = make_empty_module(b, { { Sck_dir::IN, "in" } }, data_length);
+              make_empty_module(b, { { Sck_dir::SIN, "in" }, { Sck_dir::SOUT, "out" } }, data_length);
+            std::unique_ptr<module::Module> snk = make_empty_module(b, { { Sck_dir::SIN, "in" } }, data_length);
 
             (*src)("exec") = ctrl_gen("exec");
             switcher["commute::in_data"] = (*src)["exec::data"];
