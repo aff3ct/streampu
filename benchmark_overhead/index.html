@@ -1,0 +1,2099 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://aff3ct.github.io/streampu/benchmark_overhead/">
+      
+      
+        <link rel="prev" href="../benchmark/">
+      
+      
+        <link rel="next" href="../julia/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Runtime Overhead - StreamPU Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../css/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#runtime-overhead-micro-benchmarks" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="StreamPU Documentation" class="md-header__button md-logo" aria-label="StreamPU Documentation" data-md-component="logo">
+      
+  <img src="../assets/diagram-project-solid.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            StreamPU Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Runtime Overhead
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/aff3ct/streampu" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="StreamPU Documentation" class="md-nav__button md-logo" aria-label="StreamPU Documentation" data-md-component="logo">
+      
+  <img src="../assets/diagram-project-solid.svg" alt="logo">
+
+    </a>
+    StreamPU Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/aff3ct/streampu" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Introduction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    For Users
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    For Users
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_1" id="__nav_2_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts_overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tests
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tests
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tests_bootstrap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bootstrap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Custom Chain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime Overhead
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime Overhead
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-methodology-backends-dual-display-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Methodology, Backends &amp; Dual Display Modes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Methodology, Backends &amp; Dual Display Modes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#isolating-pure-runtime-overhead" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Isolating Pure Runtime Overhead
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dual-display-modes-2-line-per-case-granularity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dual Display Modes &amp; 2-Line Per-Case Granularity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#understanding-real-time-rt-metrics-ticks-out-nsstm-std-p50p9999-max" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Understanding Real-Time (RT) Metrics (TICKS, OUT NS/STM, STD, P50..P99.99 &amp; MAX)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-sequence-overhead-benchmark-sequence_overheadcpp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Sequence Overhead Benchmark (sequence_overhead.cpp)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Sequence Overhead Benchmark (sequence_overhead.cpp)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#section-1-baseline-socket-types-8-empty-tasks-per-sequence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 1: Baseline &amp; Socket Types (8 empty tasks per sequence)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-2-number-of-sockets-per-task-1-2-4-8-16-sockets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 2: Number of Sockets per Task (1, 2, 4, 8, 16 sockets)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-3-c-lambda-capture-size-julia-stateful-arguments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 3: C++ Lambda Capture Size &amp; Julia Stateful Arguments
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-4-task-sequence-execution-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 4: Task &amp; Sequence Execution Modes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-5-sequence-chain-length-scaling-2-4-8-16-32-64-128-tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 5: Sequence Chain Length Scaling (2, 4, 8, 16, 32, 64, 128 tasks)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-6-multi-wave-execution-n_waves-1-2-4-8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 6: Multi-Wave Execution (n_waves = 1, 2, 4, 8)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-7-multi-thread-heterogeneous-cjulia-control-flow-switcher" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 7: Multi-Thread, Heterogeneous C++/Julia &amp; Control Flow (Switcher)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#running-benchmark-sequence-overhead" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running benchmark-sequence-overhead
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-pipeline-overhead-benchmark-pipeline_overheadcpp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Pipeline Overhead Benchmark (pipeline_overhead.cpp)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Pipeline Overhead Benchmark (pipeline_overhead.cpp)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#section-1-waiting-strategy-active_waittrue-vs-active_waitfalse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 1: Waiting Strategy (active_wait=true vs active_wait=false)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-2-inter-stage-fifo-buffer-size-buffer_size-1-2-4-8-16-64" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 2: Inter-Stage FIFO Buffer Size (buffer_size = 1, 2, 4, 8, 16, 64)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-3-number-of-pipeline-stages-in-series-2-3-4-8-stages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 3: Number of Pipeline Stages in Series (2, 3, 4, 8 stages)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-4-data-parallel-multi-threading-3-stages-1-n-1-threads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 4: Data-Parallel Multi-Threading (3 stages: 1 -&gt; N -&gt; 1 threads)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-5-zero-copy-swap_buffers-vs-copy-stdcopy-across-payload-sizes-64-b-to-64-kb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 5: Zero-Copy (swap_buffers) vs Copy (std::copy) Across Payload Sizes (64 B to 64 KB)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-6-number-of-sockets-crossing-adaptor_m_to_n-boundary-1-2-4-8-sockets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Section 6: Number of Sockets Crossing Adaptor_m_to_n Boundary (1, 2, 4, 8 sockets)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#running-benchmark-pipeline-overhead" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running benchmark-pipeline-overhead
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../julia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Julia Interoperability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Runtime
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../thread_pinning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Thread Pinning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    For Developers
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    For Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_1" id="__nav_3_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Basic Components
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Basic Components
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../task/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Task
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../module/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Module
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../socket/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Socket
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sequence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sequence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pipeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../switcher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Switcher
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    New Features and Discussions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    New Features and Discussions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../socket_fwd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Forward Socket
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipeline_ctrl_flow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pipeline &amp; Control Flow
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../wip/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work in Progress
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="runtime-overhead-micro-benchmarks">Runtime Overhead Micro-Benchmarks<a class="headerlink" href="#runtime-overhead-micro-benchmarks" title="Permanent link">&para;</a></h1>
+<p>When designing high-throughput, low-latency streaming systems (such as Software-Defined Radio, real-time audio/video processing, or radar pipelines), the <strong>framework scheduling and language-bridge overhead</strong> per task determines the finest task granularity that can be scheduled without degrading throughput or real-time tail latency.</p>
+<p><code>StreamPU</code> provides two <strong>empty-task runtime overhead micro-benchmarks</strong> in <code>tests/benchmarks/</code>:</p>
+<ol>
+<li><strong><code>benchmark-sequence-overhead</code></strong> (<code>tests/benchmarks/sequence_overhead.cpp</code>): Quantifies single-thread and data-parallel <a href="../sequence/"><code>Sequence</code></a> task-dispatch overhead, socket-binding modes, lambda capture storage, multi-wave execution, control-flow (<code>Switcher</code>) branching, and C++/Julia language-bridge trampolines (<code>CPP</code>, <code>JL_UNSAFE</code>, <code>JL_SAFE</code>).</li>
+<li><strong><code>benchmark-pipeline-overhead</code></strong> (<code>tests/benchmarks/pipeline_overhead.cpp</code>): Quantifies multi-stage <a href="../pipeline/"><code>Pipeline</code></a> and <a href="../pipeline/"><code>Adaptor_m_to_n</code></a> inter-stage synchronization overhead across active spin-waiting vs. passive condition variables, <abbr title="First In First Out">FIFO</abbr> ring-buffer depths, pipeline stage counts, <span class="arithmatex">\(1 \to N \to 1\)</span> data-parallel fork-join stages, and zero-copy pointer swapping (<code>swap_buffers</code>) vs. memory copying (<code>std::copy</code>).</li>
+</ol>
+<div class="admonition info">
+<p class="admonition-title">Indicative Benchmark Environment &amp; Hardware Configuration</p>
+<p>All numerical latency values and example tables reported on this page are provided <strong>for indicative purposes only</strong> and were measured on the following system:</p>
+<ul>
+<li><strong>Processor</strong>: Apple M1 Pro (<code>arm64-apple-darwin</code>, 10-core <abbr title="Central Process Unit">CPU</abbr>: 8 performance cores + 2 efficiency cores)</li>
+<li><strong>Operating System</strong>: macOS 26.6.2 (Darwin 25.6.0)</li>
+<li><strong>C++ Compiler</strong>: Apple Clang 21.0.0 (<code>clang-2100.1.1.101</code>, compiled in <code>Release</code> mode with <code>-O3 -DNDEBUG</code>)</li>
+<li><strong>Julia Runtime</strong>: Julia 1.11.7 (<code>libjulia</code>, <code>-DSPU_LINK_JULIA=ON</code>)</li>
+</ul>
+<p>Actual latencies and tail percentiles (<code>P99</code>, <code>P99.99</code>, <code>MAX</code>) will vary depending on your <abbr title="Central Process Unit">CPU</abbr> microarchitecture, clock frequency, cache hierarchy, <abbr title="Operating System">OS</abbr> scheduler, compiler version, and system load. You can run both benchmarks directly on your target machine to characterize your own platform.</p>
+</div>
+<hr />
+<h2 id="1-methodology-backends-dual-display-modes">1. Methodology, Backends &amp; Dual Display Modes<a class="headerlink" href="#1-methodology-backends-dual-display-modes" title="Permanent link">&para;</a></h2>
+<h3 id="isolating-pure-runtime-overhead">Isolating Pure Runtime Overhead<a class="headerlink" href="#isolating-pure-runtime-overhead" title="Permanent link">&para;</a></h3>
+<p>To measure <strong>100% of the runtime dispatch, buffer management, and synchronization overhead</strong> with <strong>0% payload arithmetic distortion</strong>, every task in these benchmarks executes an <strong>empty codelet</strong> that touches its socket pointer(s) without performing any computation on the buffer payload:</p>
+<ul>
+<li><strong>Native C++ (<code>CPP</code>)</strong>: Calls an out-of-line function marked <code>__attribute__((noinline))</code> (or <code>__declspec(noinline)</code>) containing an inline compiler barrier (<code>asm volatile("" : : "r"(ptr), "r"(frame_id) : "memory")</code>). This forces the <abbr title="Central Process Unit">CPU</abbr> to materialize every socket <code>dataptr</code> and execute a real <code>call</code>/<code>ret</code> instruction pair while preventing the compiler from inlining, constant-folding, or dead-code-eliminating the loop.</li>
+<li><strong>Julia Unsafe Trampoline (<code>JL_UNSAFE</code>, when compiled with <code>-DSPU_LINK_JULIA=ON</code>)</strong>: Invokes a Julia function (<code>_spu_bench_empty_jl_N(...) = Int32(0)</code>) via a pre-compiled <code>@cfunction</code> native function pointer (<code>Stateless_Julia</code> / <code>Stateful_Julia</code> with <code>set_jl_safety(false)</code>).</li>
+<li><strong>Julia Safe Trampoline (<code>JL_SAFE</code>, when compiled with <code>-DSPU_LINK_JULIA=ON</code>)</strong>: Invokes the same Julia function wrapped in a <code>try ... catch</code> <code>@cfunction</code> trampoline (<code>set_jl_safety(true)</code>) that translates Julia exceptions into C++ <code>spu::tools::runtime_error</code> exceptions.</li>
+</ul>
+<pre class="mermaid"><code>flowchart LR
+    subgraph Seq["StreamPU Sequence / Stage Hot Loop (C++)"]
+        direction TB
+        Loop["Task::exec(frame_id)&lt;br/&gt;(fast_codelet_fn / SBO)"]
+    end
+
+    Loop --&gt;|"~2.1 ns/task&lt;br/&gt;(0 alloc)"| CPP["CPP&lt;br/&gt;noinline C++ kernel&lt;br/&gt;(raw void* dataptr)"]
+    Loop --&gt;|"~5.3 ns/task&lt;br/&gt;(O(1) L1 Socket_jl_cache)"| JL["JL_UNSAFE (jl_safe=false)&lt;br/&gt;Fixed-arity @cfunction&lt;br/&gt;(Vector{T} views)"]
+    Loop --&gt;|"~15.0 ns/task&lt;br/&gt;(try/catch frame)"| JLS["JL_SAFE (jl_safe=true)&lt;br/&gt;Safe @cfunction&lt;br/&gt;(exception capture)"]</code></pre>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Backend</th>
+<th style="text-align: left;">Language / <abbr title="Application Programming Interface">API</abbr></th>
+<th style="text-align: left;">Socket View Passed to Codelet</th>
+<th style="text-align: center;">Typical Overhead (<code>SFWD</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>CPP</code></strong></td>
+<td style="text-align: left;">C++11 (<code>spu::module::Stateless</code>)</td>
+<td style="text-align: left;">Raw pointer <code>tsk[s].get_dataptr()</code> (<code>void*</code>)</td>
+<td style="text-align: center;"><strong>~2.1 ns / task</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>JL_UNSAFE</code></strong></td>
+<td style="text-align: left;">Julia (<code>Stateless_Julia</code>, <code>jl_safe=false</code>)</td>
+<td style="text-align: left;"><abbr title="Garbage Collector">GC</abbr>-rooted 1D <code>Vector{T}</code> (<code>Socket_jl_cache</code>)</td>
+<td style="text-align: center;"><strong>~5.3 ns / task</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>JL_SAFE</code></strong></td>
+<td style="text-align: left;">Julia (<code>Stateless_Julia</code>, <code>jl_safe=true</code>)</td>
+<td style="text-align: left;"><abbr title="Garbage Collector">GC</abbr>-rooted 1D <code>Vector{T}</code> + <code>try/catch</code> barrier</td>
+<td style="text-align: center;"><strong>~15.0 ns / task</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="dual-display-modes-2-line-per-case-granularity">Dual Display Modes &amp; 2-Line Per-Case Granularity<a class="headerlink" href="#dual-display-modes-2-line-per-case-granularity" title="Permanent link">&para;</a></h3>
+<p>Both <code>benchmark-sequence-overhead</code> and <code>benchmark-pipeline-overhead</code> print <strong>two lines per benchmark case</strong> (first the stream-level latency in <code>ns</code>, then the per-task latency in <code>ns</code>):</p>
+<ul>
+<li>In <strong><code>benchmark-sequence-overhead</code></strong>:<ol>
+<li><strong><code>ns/stm</code></strong>: Total execution latency per sequence <strong>stream</strong> (<code>ns/stream</code>, i.e., one complete execution of the sequence).</li>
+<li><strong><code>ns/tsk</code></strong>: Execution latency normalized per individual <strong>task</strong> (<code>ns/task</code> = <code>ns/stream / n_tasks</code>).</li>
+</ol>
+</li>
+<li>In <strong><code>benchmark-pipeline-overhead</code></strong>:<ol>
+<li><strong><code>E2E ns/stm</code></strong>: End-to-End wall-clock latency per <strong>stream</strong> across all pipeline stages (<code>ns/stream</code>, in nanoseconds).</li>
+<li><strong><code>STG ns/tsk</code></strong>: Average execution latency per <strong>task</strong> inside a pipeline stage (<code>ns/task</code>, in nanoseconds, excluding inter-stage wait time).</li>
+</ol>
+</li>
+</ul>
+<p>In addition, both executables automatically switch between <strong>two complementary table layouts</strong> depending on the <code>-b</code> / <code>--backends</code> <abbr title="Command Line Interface">CLI</abbr> flag:</p>
+<ol>
+<li><strong>Mode 1 — Multi-Backend Average Comparison (default when multiple backends are active, e.g. <code>-b CPP,JL_UNSAFE,JL_SAFE</code>)</strong>:<ul>
+<li>Table columns correspond to the active backends (<code>CPP | JL_UNSAFE | JL_SAFE</code>). Each column runs a homogeneous chain of tasks implemented in that backend.</li>
+</ul>
+</li>
+<li><strong>Mode 2 — Single-Backend Full Real-Time Percentiles (when a single backend is selected via <code>-b &lt;BACKEND&gt;</code>, e.g. <code>-b CPP</code> or <code>-b JL_UNSAFE</code>, or when compiled with <code>-DSPU_LINK_JULIA=OFF</code>)</strong>:<ul>
+<li>Table columns display the full High-Dynamic-Range (HDR) hardware cycle counter distribution (in nanoseconds) for every single case:<ul>
+<li><code>sequence_overhead</code>: <code>AVG(ns) | TICKS || STD(ns) | P50(ns) | P99(ns) | P99.9(ns) | P99.99(ns) | MAX(ns)</code></li>
+<li><code>pipeline_overhead</code>: <code>AVG(ns) | OUT NS/STM || STD(ns) | P50(ns) | P99(ns) | P99.9(ns) | P99.99(ns) | MAX(ns)</code></li>
+</ul>
+</li>
+</ul>
+</li>
+</ol>
+<h3 id="understanding-real-time-rt-metrics-ticks-out-nsstm-std-p50p9999-max">Understanding Real-Time (RT) Metrics (<code>TICKS</code>, <code>OUT NS/STM</code>, <code>STD</code>, <code>P50</code>..<code>P99.99</code> &amp; <code>MAX</code>)<a class="headerlink" href="#understanding-real-time-rt-metrics-ticks-out-nsstm-std-p50p9999-max" title="Permanent link">&para;</a></h3>
+<p>When running in <strong>Mode 2</strong> (<code>-b &lt;BACKEND&gt;</code>), <code>spu::tools::Rt_stats</code> records the elapsed hardware timestamp counter delta (<code>t1 - t0</code>) of every single stream in an <strong>8 KB L1-resident High-Dynamic-Range (HDR) logarithmic-linear histogram</strong> (2048 buckets with exact 1-tick resolution in <code>[0..127]</code> ticks and <span class="arithmatex">\(\le 0.78\%\)</span> relative quantization error up to <span class="arithmatex">\(2^{37}\)</span> ticks, with zero heap allocation on the hot path):</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Column</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>AVG(ns)</code></strong></td>
+<td style="text-align: left;">Arithmetic mean latency across all measured streams (<code>ns/stm</code>) or normalized per task (<code>ns/tsk</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>TICKS</code></strong> <em>(sequence)</em></td>
+<td style="text-align: left;">Mean number of raw hardware timer ticks elapsed per stream (<code>ns/stm</code> row) or per task (<code>ns/tsk</code> row), read via <code>spu::tools::read_tsc()</code> (<code>rdtsc</code> on x86_64, <code>cntvct_el0</code> on ARM64, <code>rdtime</code> on <abbr title="Reduced Instruction Set Computer">RISC</abbr>-V).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>OUT NS/STM</code></strong> <em>(pipeline)</em></td>
+<td style="text-align: left;">Average time interval (<code>ns/stream</code>) between two consecutive streams exiting the final pipeline stage. This is the inverse of the pipeline's steady-state throughput (<span class="arithmatex">\(\text{Throughput} = 10^9 / \text{OUT NS/STM}\)</span> streams/s).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>STD(ns)</code></strong></td>
+<td style="text-align: left;">Standard deviation of the latency in nanoseconds, quantifying overall execution <strong>jitter</strong> around the mean.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>P50(ns)</code></strong></td>
+<td style="text-align: left;"><strong>50th percentile (Median)</strong>: 50% of all streams completed at or below this latency. Reflects typical uninterrupted L1-hot execution.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>P99(ns)</code></strong></td>
+<td style="text-align: left;"><strong>99th percentile</strong>: 99% of streams completed at or below this latency (only 1 stream in 100 was slower).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>P99.9(ns)</code></strong></td>
+<td style="text-align: left;"><strong>99.9th percentile</strong>: 99.9% of streams completed at or below this latency (1 stream in <span class="arithmatex">\(1\,000\)</span>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>P99.99(ns)</code></strong></td>
+<td style="text-align: left;"><strong>99.99th percentile</strong>: 99.99% of streams completed at or below this latency (1 stream in <span class="arithmatex">\(10\,000\)</span>). Essential for real-time systems (<abbr title="Software-Defined Radio">SDR</abbr>, radar, audio) where packet drops occur on tail outliers rather than on the average.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>MAX(ns)</code></strong></td>
+<td style="text-align: left;"><strong>Worst-case outlier</strong>: Maximum latency recorded for any single stream during the entire run (typically caused by an <abbr title="Operating System">OS</abbr> scheduler preemption, page fault, inter-core migration, or <abbr title="Garbage Collector">GC</abbr> pause).</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Why can <code>TICKS</code> be <code>&lt; 1.0</code> and <code>P50(ns)</code> be <code>0.00</code> on Apple Silicon (ARM64)?</p>
+<p>On x86_64 processors, <code>rdtsc</code> increments at the <abbr title="Central Process Unit">CPU</abbr> reference clock (~3 GHz, so <strong>1 tick <span class="arithmatex">\(\approx\)</span> 0.33 ns</strong>). On <strong>Apple Silicon (M1/M2/M3/M4)</strong>, however, the user-space <abbr title="Advanced RISC (Reduced Instruction Set Computer) Machine">ARM</abbr> Generic Timer register <code>cntvct_el0</code> increments at a fixed <strong>24 MHz</strong> crystal frequency, meaning <strong>1 hardware tick = <span class="arithmatex">\(1 / (24 \times 10^6)\text{ s} \approx 41.67\text{ ns}\)</span></strong>.</p>
+<p>When an 8-task C++ sequence executes in <strong>~18 ns</strong> (less than one <code>41.67 ns</code> tick):</p>
+<ul>
+<li>Each individual stream execution (<code>t1 - t0</code>) straddles a 24 MHz clock edge with probability <span class="arithmatex">\(p \approx 18 / 41.67 \approx 43\%\)</span>: roughly <strong>57% of streams measure <code>0</code> tick</strong> (<code>0.00 ns</code>, which is why the median <strong><code>P50(ns)</code> is <code>0.00</code></strong>) and <strong>43% measure <code>1</code> tick</strong> (<code>41.67 ns</code>, which is why <strong><code>P99(ns)</code> is <code>41.67</code></strong> and <strong><code>P99.99(ns)</code> is <code>83.33 = 2 × 41.67</code></strong>).</li>
+<li>Over <span class="arithmatex">\(100\,000\)</span> streams, this stochastic sampling converges to the exact sub-tick average: <strong><code>TICKS = 0.43</code> ticks/stream</strong> (<code>0.43 × 41.67 ns ≈ 17.9 ns/stm</code>), and <strong><code>0.43 / 8 ≈ 0.05</code> ticks/task</strong> on the <code>ns/tsk</code> row.</li>
+</ul>
+</div>
+<hr />
+<h2 id="2-sequence-overhead-benchmark-sequence_overheadcpp">2. Sequence Overhead Benchmark (<code>sequence_overhead.cpp</code>)<a class="headerlink" href="#2-sequence-overhead-benchmark-sequence_overheadcpp" title="Permanent link">&para;</a></h2>
+<p><code>benchmark-sequence-overhead</code> executes <strong>7 benchmark sections</strong> isolating each aspect of <code>Sequence</code> and <code>Task</code> execution.</p>
+<h3 id="section-1-baseline-socket-types-8-empty-tasks-per-sequence">Section 1: Baseline &amp; Socket Types (<code>8</code> empty tasks per sequence)<a class="headerlink" href="#section-1-baseline-socket-types-8-empty-tasks-per-sequence" title="Permanent link">&para;</a></h3>
+<p>This section compares a homogeneous 8-task linear chain across all socket-binding topologies against a bare C++ <code>noinline</code> function call loop:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Forward Sockets (<code>SFWD</code> chain)</label><label for="__tabbed_1_2">Input/Output Sockets (<code>SIN+SOUT</code> chain)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p><figure markdown>
+  <img alt="Sequence SFWD chain" src="../assets/benchmark_sequence_overhead_fwd.svg" width="820" />
+  <figcaption>Homogeneous 8-task <code>SFWD</code> chain (<code>1x SOUT -&gt; 6x SFWD -&gt; 1x SIN</code>): all 8 tasks share a single buffer in-place.</figcaption>
+</figure></p>
+</div>
+<div class="tabbed-block">
+<p><figure markdown>
+  <img alt="Sequence SIN+SOUT chain" src="../assets/benchmark_sequence_overhead_io.svg" width="820" />
+  <figcaption>Homogeneous 8-task <code>SIN+SOUT</code> chain (<code>1x SOUT -&gt; 6x (SIN+SOUT) -&gt; 1x SIN</code>): compares <code>no_copy_mode=true</code> (pointer rebinding at init) vs <code>no_copy_mode=false</code> (<code>std::copy</code> per socket).</figcaption>
+</figure></p>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>What is done</strong>:<ul>
+<li><code>Bare call</code>: Executes 8 back-to-back calls to <code>empty_kernel_0(t)</code> in a plain <code>for</code> loop without <code>StreamPU</code>.</li>
+<li><code>0-socket task-bound chain</code>: 8 tasks without data sockets bound via <code>t_next = t_prev</code> (only the implicit <code>status</code> socket exists).</li>
+<li><code>SFWD chain</code>: Task <span class="arithmatex">\(t_1\)</span> has <code>SOUT</code>, Tasks <span class="arithmatex">\(t_2\)</span>–<span class="arithmatex">\(t_7\)</span> have <code>SFWD</code>, Task <span class="arithmatex">\(t_8\)</span> has <code>SIN</code>.</li>
+<li><code>SIN+SOUT chain (no_copy_mode=true)</code>: Tasks <span class="arithmatex">\(t_2\)</span>–<span class="arithmatex">\(t_7\)</span> have separate <code>SIN</code> and <code>SOUT</code> sockets; <code>Sequence</code> rebinds <code>SIN::dataptr</code> directly to the upstream <code>SOUT::dataptr</code> at graph initialization.</li>
+<li><code>SIN+SOUT chain (no_copy_mode=false)</code>: Intermediate <code>SIN</code> sockets keep private buffers and perform a runtime <code>memcpy</code> (<code>std::copy</code>) before each task execution.</li>
+</ul>
+</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>Adding <code>StreamPU</code> <code>Sequence</code> scheduling over a bare C++ <code>noinline</code> call (~0.70 ns/task, ~5.60 ns/stream) adds <strong>only ~1.4 ns per task</strong> (~2.16 ns/task, ~17.3 ns/stream).</li>
+<li>In <code>no_copy_mode=true</code>, <strong><code>0-socket</code></strong>, <strong><code>SFWD</code></strong>, and <strong><code>SIN+SOUT</code></strong> have <strong>identical runtime latency</strong> (~2.16–2.29 ns/task in <code>CPP</code>, ~5.31 ns/task in <code>JL_UNSAFE</code>) because socket pointer resolution happens once during <code>Sequence</code> initialization (<code>set_no_copy_mode(true)</code>), reducing runtime socket access to a direct L1 pointer load.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-2-number-of-sockets-per-task-1-2-4-8-16-sockets">Section 2: Number of Sockets per Task (<code>1, 2, 4, 8, 16</code> sockets)<a class="headerlink" href="#section-2-number-of-sockets-per-task-1-2-4-8-16-sockets" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Builds an 8-task <code>SFWD</code> chain where each task declares <span class="arithmatex">\(S \in \{1, 2, 4, 8, 16\}\)</span> parallel sockets (<code>s0 .. s{S-1}</code>) and materializes all <span class="arithmatex">\(S\)</span> data pointers inside the codelet.</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>In <strong><code>CPP</code></strong>, latency scales linearly by ~0.3–0.5 ns per additional socket pointer load from L1 cache (<code>2.14 ns/tsk</code> for 1 socket <span class="arithmatex">\(\to\)</span> <code>9.92 ns/tsk</code> for 16 sockets).</li>
+<li>In <strong><code>JL_UNSAFE</code></strong>, <code>Module_Julia</code> uses an <strong>unrolled inline fast-check array</strong> (<code>fast_scks[8]</code>) and <strong>fixed-arity <code>@cfunction</code> trampolines</strong> (<code>_spu_tramp_1..16</code>, passing arguments directly in <abbr title="Central Process Unit">CPU</abbr> registers). For <span class="arithmatex">\(S \le 8\)</span>, <code>JL_UNSAFE</code> stays between <code>5.27 ns/tsk</code> and <code>11.18 ns/tsk</code>. At <span class="arithmatex">\(S = 16\)</span> (which requires <span class="arithmatex">\(16 + 2 = 18 &gt; 16\)</span> total arguments including <code>frame_id</code> and <code>n_frames_per_wave</code>), <code>Module_Julia</code> automatically falls back to its packed <code>Ptr{Ptr{Cvoid}}</code> <code>@cfunction</code> trampoline (~84 ns/tsk).</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-3-c-lambda-capture-size-julia-stateful-arguments">Section 3: C++ Lambda Capture Size &amp; Julia Stateful Arguments<a class="headerlink" href="#section-3-c-lambda-capture-size-julia-stateful-arguments" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>flowchart TD
+    Create["Module::create_codelet(task, lambda)"] --&gt; Check{"sizeof(lambda) &lt;= 64 B&lt;br/&gt;&amp;&lt;br/&gt;trivially copyable?"}
+    Check --&gt;|"Yes (0B, 8B, 16B, 64B)"| Fast["Task::fast_codelet_fn&lt;br/&gt;Inline 64B aligned storage&lt;br/&gt;1 direct function pointer call"]
+    Check --&gt;|"No (e.g. std::shared_ptr)"| Slow["std::function fallback&lt;br/&gt;Type-erased heap callable&lt;br/&gt;Indirect vtable-like dispatch"]</code></pre>
+<ul>
+<li><strong>What is done</strong>:<ul>
+<li><strong>C++ Lambda Captures</strong>: Tests 5 capture footprints (<code>sizeof(lambda)</code>, i.e. the total size of the variables captured inside <code>[...]</code>) on an 8-task <code>SFWD</code> chain: <code>0-byte []</code>, <code>8-byte [ptr]</code>, <code>16-byte [2x size_t]</code>, <code>64-byte [8x size_t]</code>, and a non-trivial <code>std::shared_ptr&lt;size_t&gt;</code> capture.</li>
+<li><strong>Julia Stateful Arguments (<code>#ifdef SPU_JULIA</code>)</strong>: Tests <code>Stateful_Julia</code> modules with <code>0, 1, 2</code> mutable Julia states (<code>create_state</code>) and <code>0, 2</code> scalar constants (<code>create_constant</code>).</li>
+</ul>
+</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li><code>Task</code> stores trivially copyable lambdas up to <strong>64 bytes</strong> inside an inline <code>fast_codelet_storage</code> buffer invoked through a direct C function pointer (<code>fast_codelet_fn</code>). Consequently, <strong>0 B, 8 B, 16 B, and 64 B captures all run at the exact same ~2.2 ns/task speed</strong>, avoiding the indirect dispatch penalty of <code>std::function</code>.</li>
+<li>In <code>Stateful_Julia</code>, state pointers (<code>jl_states_ptr</code>) and constants (<code>jl_constants_ptr</code>) are pre-written once into <code>Task_jl_cache::func_args</code> during <code>eval()</code> and never re-checked on the hot path. Adding 1 or 2 Julia states and constants adds <strong>0.0 ns of runtime overhead</strong> (~5.28 ns/task across all combinations).</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-4-task-sequence-execution-modes">Section 4: Task &amp; Sequence Execution Modes<a class="headerlink" href="#section-4-task-sequence-execution-modes" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Compares the 4 execution modes of <code>Task</code> and <code>Sequence</code> on an 8-task <code>SFWD</code> chain:<ol>
+<li><code>fast=true, _exec_without_statuses</code>: Default high-speed path when the caller's <code>stop_condition</code> does not inspect per-task status arrays.</li>
+<li><code>fast=true, _exec (with statuses)</code>: Caller passes <code>stop_condition(const std::vector&lt;const int*&gt;&amp; statuses)</code>.</li>
+<li><code>fast=false</code>: Enables runtime debug checks (buffer size verification, <code>dataptr != nullptr</code> checks, debug filling).</li>
+<li><code>stats=true</code>: Enables per-task <code>std::chrono::steady_clock::now()</code> timing around every individual task execution.</li>
+</ol>
+</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li><code>_exec_without_statuses</code> saves ~0.8 ns/task over <code>_exec</code> by invoking <code>Task::exec()</code> directly inside a flat loop without storing into the <code>statuses</code> vector.</li>
+<li><code>set_fast(true)</code> saves ~3.8 ns/task compared to <code>set_fast(false)</code> (~2.16 ns vs ~5.95 ns).</li>
+<li>Enabling per-task <code>set_stats(true)</code> adds two <abbr title="Operating System">OS</abbr> clock reads (<code>steady_clock::now()</code>) per task (~33 ns/task on macOS ARM64 / Linux <code>clock_gettime</code>). In contrast, <code>Sequence::set_rt_stats(true)</code> reads the hardware cycle counter (<code>rdtsc</code> / <code>CNTVCT_EL0</code>) only <strong>once per stream</strong> at the end of the sequence, adding &lt; 0.2 ns/task!</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-5-sequence-chain-length-scaling-2-4-8-16-32-64-128-tasks">Section 5: Sequence Chain Length Scaling (<code>2, 4, 8, 16, 32, 64, 128</code> tasks)<a class="headerlink" href="#section-5-sequence-chain-length-scaling-2-4-8-16-32-64-128-tasks" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Measures the latency per stream (<code>ns/stm</code>) and per task (<code>ns/tsk</code>) as the number of tasks in a linear <code>SFWD</code> sequence grows from <code>2</code> to <code>128</code>.</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>The outer <code>Sequence::exec</code> loop (<code>stop_condition</code> check + sub-sequence traversal) has a small fixed cost (~3–4 ns per stream).</li>
+<li>As the chain grows from <code>2</code> tasks (<code>3.72 ns/tsk</code> in <code>CPP</code>) to <code>16–64</code> tasks, this per-stream cost is amortized across more tasks, converging to <strong>1.70–1.87 ns/tsk</strong> in <code>CPP</code> and <strong>5.25–6.91 ns/tsk</strong> in <code>JL_UNSAFE</code>.</li>
+<li>At <code>128</code> tasks, cycling through 128 distinct <code>Task</code> and <code>Socket</code> objects per stream starts exceeding the L1 data/instruction working set, slightly increasing latency (<code>4.34 ns/tsk</code> in <code>CPP</code>, <code>9.14 ns/tsk</code> in <code>JL_UNSAFE</code>).</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-6-multi-wave-execution-n_waves-1-2-4-8">Section 6: Multi-Wave Execution (<code>n_waves = 1, 2, 4, 8</code>)<a class="headerlink" href="#section-6-multi-wave-execution-n_waves-1-2-4-8" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>flowchart LR
+    subgraph MultiWave["Multi-Wave Execution (n_frames = 4, n_frames_per_wave = 1 =&gt; n_waves = 4)"]
+        direction LR
+        W0["Wave 0 (fid=0)&lt;br/&gt;dataptr = base + 0*64B"] --&gt; W1["Wave 1 (fid=1)&lt;br/&gt;dataptr = base + 1*64B"]
+        W1 --&gt; W2["Wave 2 (fid=2)&lt;br/&gt;dataptr = base + 2*64B"]
+        W2 --&gt; W3["Wave 3 (fid=3)&lt;br/&gt;dataptr = base + 3*64B"]
+    end
+    W0 &amp; W1 &amp; W2 &amp; W3 --&gt;|"((u&gt;&gt;6)^(u&gt;&gt;13)^(u&gt;&gt;20)) &amp; 127"| HT["Socket_jl_cache::ht[128]&lt;br/&gt;O(1) L1 Hash Table&lt;br/&gt;(0 GC allocs)"]</code></pre>
+<ul>
+<li><strong>What is done</strong>: Sets <code>n_frames = n_waves</code> (<code>1, 2, 4, 8</code>) with <code>n_frames_per_wave = 1</code>, so each stream processes <code>n_waves</code> waves (executing each task <code>n_waves</code> times per stream while <code>Task::_exec</code> advances all socket <code>dataptr</code> pointers by <code>exec_step</code> bytes between waves and shifts them back on the final wave).</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>Stepping socket pointers across waves in C++ costs only ~0.5–1.5 ns per wave (<code>2.73 ns</code> per task<span class="arithmatex">\(\cdot\)</span>wave at <code>n_waves = 8</code>).</li>
+<li>In Julia (<code>JL_UNSAFE</code>), because the socket <code>dataptr</code> changes on every wave (<span class="arithmatex">\(w = 0 \dots W-1\)</span>), <code>Module_Julia</code> cannot use its single-pointer <code>last_dataptr</code> fast path. Instead, <code>Socket_jl_cache</code> resolves the corresponding pre-wrapped <code>Vector{T}</code> in <span class="arithmatex">\(O(1)\)</span> via its <strong>128-entry direct-mapped L1 hash table</strong> (<code>ht[128]</code> indexed by <code>((u &gt;&gt; 6) ^ (u &gt;&gt; 13) ^ (u &gt;&gt; 20)) &amp; 127</code>), keeping multi-wave Julia execution at <strong>~6.40 ns per task<span class="arithmatex">\(\cdot\)</span>wave</strong> with zero heap or <abbr title="Garbage Collector">GC</abbr> allocations.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-7-multi-thread-heterogeneous-cjulia-control-flow-switcher">Section 7: Multi-Thread, Heterogeneous C++/Julia &amp; Control Flow (<code>Switcher</code>)<a class="headerlink" href="#section-7-multi-thread-heterogeneous-cjulia-control-flow-switcher" title="Permanent link">&para;</a></h3>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">Heterogeneous C++ / Julia Chain</label><label for="__tabbed_2_2">Control Flow (<code>Switcher</code> commute + select)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p><figure markdown>
+  <img alt="Heterogeneous C++ and Julia SFWD chain" src="../assets/benchmark_sequence_overhead_hetero.svg" width="820" />
+  <figcaption>Heterogeneous 8-task <code>SFWD</code> sequence alternating <code>Stateless</code> (C++) and <code>Stateless_Julia</code> tasks on the same buffer.</figcaption>
+</figure></p>
+</div>
+<div class="tabbed-block">
+<p><figure markdown>
+  <img alt="Switcher commute and select" src="../assets/switch_case.svg" width="820" />
+  <figcaption>Exclusive control-flow path using a <code>Switcher</code> module (<code>commute</code> + <code>select</code> sub-sequences).</figcaption>
+</figure></p>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>What is done</strong>:<ul>
+<li><strong>Multi-Thread Homogeneous (<code>t = 1, 2, 4</code>)</strong>: Clones the homogeneous 8-task <code>SFWD</code> sequence across <span class="arithmatex">\(t\)</span> independent threads (<code>Sequence(first_task, n_threads)</code>).</li>
+<li><strong>Heterogeneous C++/Julia Chain (<code>t = 1, 4</code>)</strong>: Alternates <code>CPP</code> and <code>JL_UNSAFE</code> tasks within the <strong>same</strong> 8-task <code>SFWD</code> sequence (<code>CPP -&gt; JL_UNSAFE -&gt; CPP -&gt; JL_UNSAFE -&gt; ...</code>).</li>
+<li><strong>Control Flow (<code>Switcher commute+select</code>)</strong>: Routes a packet through <code>ctrl_gen -&gt; src -&gt; switcher[commute] -&gt; branch0 -&gt; switcher[select] -&gt; snk</code> with <code>no_copy=true</code> and <code>no_copy=false</code>.</li>
+</ul>
+</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>Mixing C++ and Julia tasks inside the same <code>Sequence</code> incurs <strong>zero cross-language transition penalty</strong>: the heterogeneous chain runs at the exact arithmetic average of its constituent tasks (<code>3.50 ns/tsk</code>, halfway between <code>2.10 ns/tsk</code> for <code>CPP</code> and <code>5.35 ns/tsk</code> for <code>JL_UNSAFE</code>) because both backends share the same raw C++ socket memory pointers (<code>dataptr</code>).</li>
+<li><code>Switcher</code> dynamic path selection (<code>Sub_sequence</code> branching + <code>commute</code>/<code>select</code> status propagation) costs ~6.1 ns/tsk in <code>no_copy=true</code>.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="running-benchmark-sequence-overhead">Running <code>benchmark-sequence-overhead</code><a class="headerlink" href="#running-benchmark-sequence-overhead" title="Permanent link">&para;</a></h3>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:2"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">Mode 1: Multi-Backend Comparison (Default)</label><label for="__tabbed_3_2">Mode 2: Single-Backend Full RT Percentiles (<code>-b &lt;BACKEND&gt;</code>)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># Run all available C++/Julia backends (CPP, JL_UNSAFE, JL_SAFE):</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>./build/bin/benchmark-sequence-overhead<span class="w"> </span>-e<span class="w"> </span><span class="m">100000</span><span class="w"> </span>-d<span class="w"> </span><span class="m">64</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>#######################################################################
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a># StreamPU Empty-Task Runtime Overhead Benchmark (sequence_overhead)  #
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>#######################################################################
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>#   - base n_exec  = 100000 (scaled for JL_SAFE / long chains)
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>#   - data_length  = 64 bytes
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>#   - n_warmup     = 256
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>#   - rt_skip      = 0
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>#   - has_julia    = true
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>#   - backends     = CPP, JL_UNSAFE, JL_SAFE
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>#   - display mode = Multi-Backend Average Comparison (pass -b &lt;BACKEND&gt; for RT percentiles)
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>#
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a># =======================================================================================================
+</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>#  1. BASELINE &amp; SOCKET TYPES (8 empty tasks per sequence)
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a># -------------------------------------------------------------------------------------------------------
+</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>#  BENCHMARK CASE                          | TASKS | UNIT   ||          CPP |    JL_UNSAFE |      JL_SAFE
+</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>#  ----------------------------------------+-------+--------++--------------+--------------+-------------
+</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>#  Bare call (C++ noinline)                |     8 | ns/stm ||      5.60 ns |          N/A |          N/A
+</span><span id="__span-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>#                                          |     8 | ns/tsk ||      0.70 ns |          N/A |          N/A
+</span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>#  0-socket task-bound chain (status only) |     8 | ns/stm ||     21.28 ns |     43.66 ns |    123.82 ns
+</span><span id="__span-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a>#                                          |     8 | ns/tsk ||      2.66 ns |      5.46 ns |     15.48 ns
+</span><span id="__span-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a>#  SFWD chain (1x OUT, 6x FWD, 1x IN)      |     8 | ns/stm ||     17.31 ns |     43.97 ns |    127.81 ns
+</span><span id="__span-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a>#                                          |     8 | ns/tsk ||      2.16 ns |      5.50 ns |     15.98 ns
+</span><span id="__span-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a>#  SIN+SOUT chain (no_copy_mode=true)      |     8 | ns/stm ||     18.35 ns |     42.50 ns |    132.87 ns
+</span><span id="__span-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a>#                                          |     8 | ns/tsk ||      2.29 ns |      5.31 ns |     16.61 ns
+</span><span id="__span-1-25"><a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a>#  SIN+SOUT chain (no_copy_mode=false)     |     8 | ns/stm ||     18.39 ns |     42.86 ns |    131.96 ns
+</span><span id="__span-1-26"><a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a>#                                          |     8 | ns/tsk ||      2.30 ns |      5.36 ns |     16.50 ns
+</span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Focus on a single backend (-b CPP, -b JL_UNSAFE, or -b JL_SAFE) to display full HDR RT percentiles + MAX:</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>./build/bin/benchmark-sequence-overhead<span class="w"> </span>-e<span class="w"> </span><span class="m">100000</span><span class="w"> </span>-b<span class="w"> </span>CPP
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>#######################################################################
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a># StreamPU Empty-Task Runtime Overhead Benchmark (sequence_overhead)  #
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>#######################################################################
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>#   - base n_exec  = 100000 (scaled for JL_SAFE / long chains)
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>#   - data_length  = 64 bytes
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>#   - n_warmup     = 256
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>#   - rt_skip      = 0
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>#   - has_julia    = true
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>#   - backends     = CPP
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>#   - display mode = Single-Backend Full RT Percentiles (AVG, STD, P50..P99.99, MAX)
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>#
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a># ===========================================================================================================================================================
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>#  1. BASELINE &amp; SOCKET TYPES (8 empty tasks per sequence) [Backend: CPP]
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a># -----------------------------------------------------------------------------------------------------------------------------------------------------------
+</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>#  BENCHMARK CASE                          | TASKS | UNIT   ||   AVG(ns) |     TICKS ||   STD(ns) |   P50(ns) |   P99(ns) | P99.9(ns) |P99.99(ns) |   MAX(ns)
+</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>#  ----------------------------------------+-------+--------++-----------+-----------++-----------+-----------+-----------+-----------+-----------+----------
+</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>#  Bare call (C++ noinline)                |     8 | ns/stm ||      5.82 |      0.14 ||     13.13 |      0.00 |     41.67 |     41.67 |     41.67 |     83.34
+</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>#                                          |     8 | ns/tsk ||      0.73 |      0.02 ||      1.64 |      0.00 |      5.21 |      5.21 |      5.21 |     10.42
+</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a>#  0-socket task-bound chain (status only) |     8 | ns/stm ||     18.05 |      0.43 ||     20.22 |      0.00 |     41.67 |     41.67 |     83.33 |    125.00
+</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>#                                          |     8 | ns/tsk ||      2.26 |      0.05 ||      2.53 |      0.00 |      5.21 |      5.21 |     10.42 |     15.62
+</span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>#  SFWD chain (1x OUT, 6x FWD, 1x IN)      |     8 | ns/stm ||     17.50 |      0.42 ||     20.17 |      0.00 |     41.67 |     41.67 |     83.34 |     83.34
+</span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>#                                          |     8 | ns/tsk ||      2.19 |      0.05 ||      2.52 |      0.00 |      5.21 |      5.21 |     10.42 |     10.42
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<hr />
+<h2 id="3-pipeline-overhead-benchmark-pipeline_overheadcpp">3. Pipeline Overhead Benchmark (<code>pipeline_overhead.cpp</code>)<a class="headerlink" href="#3-pipeline-overhead-benchmark-pipeline_overheadcpp" title="Permanent link">&para;</a></h2>
+<p>While <code>Sequence</code> executes all tasks sequentially on the same thread, <a href="../pipeline/"><code>Pipeline</code></a> partitions a task graph into <span class="arithmatex">\(K\)</span> concurrent stages (<code>Sequence</code> instances) connected by lock-free/blocking <a href="../pipeline/"><code>Adaptor_m_to_n</code></a> ring buffers (<code>push_n</code> / <code>pull_n</code>).</p>
+<figure>
+<p><img alt="3-Stage Empty-Task Pipeline" src="../assets/benchmark_pipeline_overhead_stages.svg" width="780" />
+  </p>
+<figcaption>Multi-stage empty-task `Pipeline` benchmark topology: Stage 1 (1 thread) -&gt; Stage 2 (N threads) -&gt; Stage 3 (1 thread) synchronized via `Adaptor_m_to_n`.</figcaption>
+</figure>
+<p>Each benchmark case in <code>benchmark-pipeline-overhead</code> reports <strong>two rows</strong> (in nanoseconds, ordered consistently with <code>benchmark-sequence-overhead</code>):</p>
+<ol>
+<li><strong><code>E2E ns/stm</code> (End-to-End Stream Latency, in <code>ns</code>)</strong>: Total wall-clock time elapsed from the moment a stream enters Stage 1 to the moment it exits the final stage (<code>ns/stream</code>), including inter-stage <abbr title="First In First Out">FIFO</abbr> queuing and thread wake-up latency.</li>
+<li><strong><code>STG ns/tsk</code> (Stage Latency per Task, in <code>ns</code>)</strong>: Execution time per task inside a pipeline stage (measured via per-stage hardware cycle counters, excluding inter-stage wait time). It captures the cost of executing the stage's user tasks <strong>plus</strong> the amortized cost of <code>Adaptor_m_to_n::push_n</code> and <code>pull_n</code> buffer swapping.</li>
+</ol>
+<pre class="mermaid"><code>sequenceDiagram
+    autonumber
+    participant S1 as Stage 1 Thread (Pusher)
+    participant Ring as Adaptor_m_to_n Ring Buffer (B slots)
+    participant S2 as Stage 2 Thread (Puller)
+
+    Note over S1: Execute user tasks (t1, t2)&lt;br/&gt;and record stream entry TSC
+    S1-&gt;&gt;Ring: push_n(): swap stage OUT socket ptrs&lt;br/&gt;with free slot[head] (or std::copy)
+    Ring--&gt;&gt;S2: Release atomic head counter&lt;br/&gt;(or notify condition_variable)
+    S2-&gt;&gt;Ring: pull_n(): acquire full slot[tail]&lt;br/&gt;and swap stage IN socket ptrs
+    Note over S2: Execute user tasks (t3, t4)&lt;br/&gt;and record E2E delta TSC</code></pre>
+<hr />
+<h3 id="section-1-waiting-strategy-active_waittrue-vs-active_waitfalse">Section 1: Waiting Strategy (<code>active_wait=true</code> vs <code>active_wait=false</code>)<a class="headerlink" href="#section-1-waiting-strategy-active_waittrue-vs-active_waitfalse" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Runs a 2-stage pipeline (2 empty tasks per stage) with <code>buffer_size = 1</code> and <code>buffer_size = 16</code>, comparing <strong>active spin-waiting</strong> (<code>active_wait=true</code>) against <strong>passive <abbr title="Operating System">OS</abbr> condition variables</strong> (<code>active_wait=false</code>).</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>With <strong><code>active_wait=true</code></strong>, worker threads poll the lock-free atomic <abbr title="Single-Producer Single-Consumer">SPSC</abbr> ring-buffer counters in user space: end-to-end stream latency (<code>E2E ns/stm</code>) is <strong>~210–230 ns</strong> across threads, and stage task latency (<code>STG ns/tsk</code>) is <strong>~5.1 ns/tsk</strong> (<code>CPP</code>) and <strong>~8.3 ns/tsk</strong> (<code>JL_UNSAFE</code>)!</li>
+<li>With <strong><code>active_wait=false</code></strong>, threads block on a <code>std::mutex</code> + <code>std::condition_variable</code> when the ring buffer is full or empty, incurring kernel <code>futex</code> / <code>ulock</code> context-switch overhead (<strong>~4560–4940 ns</strong> <code>E2E ns/stm</code> and ~180–210 ns/tsk <code>STG ns/tsk</code>). Increasing <code>buffer_size</code> from <code>1</code> to <code>16</code> in passive mode reduces the frequency of sleep/wake transitions (<code>4559 ns/stm</code> <span class="arithmatex">\(\to\)</span> <code>2235 ns/stm</code> <abbr title="End-to-end">E2E</abbr>, and <code>193 ns/tsk</code> <span class="arithmatex">\(\to\)</span> <code>21.5 ns/tsk</code> <abbr title="Stage (pipeline)">STG</abbr>).</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-2-inter-stage-fifo-buffer-size-buffer_size-1-2-4-8-16-64">Section 2: Inter-Stage <abbr title="First In First Out">FIFO</abbr> Buffer Size (<code>buffer_size = 1, 2, 4, 8, 16, 64</code>)<a class="headerlink" href="#section-2-inter-stage-fifo-buffer-size-buffer_size-1-2-4-8-16-64" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Sweeps the number of slots <span class="arithmatex">\(B \in \{1, 2, 4, 8, 16, 64\}\)</span> in the <code>Adaptor_m_to_n</code> ring buffer between 2 stages (<code>active_wait=true, no_copy=true</code>).</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>Highlights <strong>Little's Law</strong> (<span class="arithmatex">\(L = \lambda W\)</span>) in streaming pipelines:<ul>
+<li>Small buffers (<code>buffer_size = 1</code> or <code>2</code>) enforce tight producer-consumer coupling, yielding the <strong>lowest End-to-End stream latency</strong> (<code>E2E = 146–217 ns/stm</code>).</li>
+<li>Larger buffers (<code>buffer_size = 16</code> or <code>64</code>) decouple stages to absorb execution jitter, but because Stage 1 produces streams slightly faster than Stage 2 consumes them, the <abbr title="First In First Out">FIFO</abbr> stays full in steady state and streams wait through <span class="arithmatex">\(B\)</span> queued slots (<code>E2E = 663–2658 ns/stm</code> in <code>CPP</code>).</li>
+</ul>
+</li>
+<li>In Julia (<code>JL_UNSAFE</code>), zero-copy buffer swapping rotates <span class="arithmatex">\(B+2\)</span> distinct C++ buffer pointers through each socket. Because <code>Socket_jl_cache::ht[128]</code> hashes cache-line-aligned pointers (<code>u &gt;&gt; 6</code>) with zero collisions up to <span class="arithmatex">\(B = 64\)</span>, <code>JL_UNSAFE</code> maintains <strong>~8.1–19.0 ns/tsk</strong> across all buffer sizes with zero <abbr title="Garbage Collector">GC</abbr> activity.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-3-number-of-pipeline-stages-in-series-2-3-4-8-stages">Section 3: Number of Pipeline Stages in Series (<code>2, 3, 4, 8</code> stages)<a class="headerlink" href="#section-3-number-of-pipeline-stages-in-series-2-3-4-8-stages" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Chains <span class="arithmatex">\(K \in \{2, 3, 4, 8\}\)</span> pipeline stages in series (each running on its own thread, with <code>buffer_size = 1</code> and <code>16</code>).</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>From <code>2</code> to <code>4</code> stages (within physical performance cores), per-stage task overhead stays nearly constant (<code>~4.6–6.2 ns/tsk</code> in <code>CPP</code>, <code>~8.3–22.2 ns/tsk</code> in <code>JL_UNSAFE</code>), while end-to-end stream latency scales proportionally to the number of stage crossings (<code>~200 ns/stm</code> for 2 stages <span class="arithmatex">\(\to\)</span> <code>~480–925 ns/stm</code> for 4 stages at <code>buffer_size = 1</code>).</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-4-data-parallel-multi-threading-3-stages-1-n-1-threads">Section 4: Data-Parallel Multi-Threading (<code>3 stages: 1 -&gt; N -&gt; 1 threads</code>)<a class="headerlink" href="#section-4-data-parallel-multi-threading-3-stages-1-n-1-threads" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Configures a 3-stage pipeline where Stage 1 (1 thread) feeds Stage 2 replicated across <span class="arithmatex">\(N \in \{1, 2, 4\}\)</span> data-parallel threads via <code>Adaptor_1_to_n</code>, which then merges back into Stage 3 (1 thread) via <code>Adaptor_n_to_1</code> in strict stream order.</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>Demonstrates <code>Adaptor_1_to_n</code> / <code>Adaptor_n_to_1</code> round-robin token passing across <span class="arithmatex">\(N\)</span> worker threads.</li>
+<li>For Julia (<code>JL_UNSAFE</code>), validates <code>Thread_pool_Julia</code>, where each spawned C++ <code>std::thread</code> is adopted into the Julia runtime via <code>jl_adopt_thread()</code> and equipped with its own thread-local <code>Ref_keeper</code> <abbr title="Garbage Collector">GC</abbr> frame and cloned <code>Task_jl_cache</code>.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-5-zero-copy-swap_buffers-vs-copy-stdcopy-across-payload-sizes-64-b-to-64-kb">Section 5: Zero-Copy (<code>swap_buffers</code>) vs Copy (<code>std::copy</code>) Across Payload Sizes (<code>64 B</code> to <code>64 KB</code>)<a class="headerlink" href="#section-5-zero-copy-swap_buffers-vs-copy-stdcopy-across-payload-sizes-64-b-to-64-kb" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>flowchart LR
+    subgraph ZeroCopy["no_copy=true (O(1) Pointer Swap)"]
+        direction LR
+        P1["Stage 1 OUT Socket&lt;br/&gt;(dataptr = Buf_A)"] &lt;--&gt;|"swap 8-byte pointers&lt;br/&gt;(~11 ns regardless of size)"| R1["Adaptor Ring Slot&lt;br/&gt;(dataptr = Buf_B)"]
+    end
+    subgraph CopyMode["no_copy=false (O(N) std::copy)"]
+        direction LR
+        P2["Stage 1 OUT Socket&lt;br/&gt;(64 B .. 64 KB)"] --&gt;|"memcpy payload&lt;br/&gt;(scales linearly with size)"| R2["Adaptor Ring Slot&lt;br/&gt;(64 B .. 64 KB)"]
+    end</code></pre>
+<ul>
+<li><strong>What is done</strong>: Compares <code>no_copy=true</code> (<code>set_no_copy_mode(true)</code>) and <code>no_copy=false</code> across 4 socket payload sizes: <code>64 B</code>, <code>1 KB</code>, <code>16 KB</code>, and <code>64 KB</code>.</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>With <strong><code>no_copy=true</code></strong>, <code>Adaptor_m_to_n</code> exchanges full and empty buffers by <strong>swapping 8-byte pointers</strong> (<code>put_empty_buffer</code> / <code>get_filled_buffer</code>) and rebinding downstream <code>SFWD</code>/<code>SIN</code> sockets via flat pointer arrays. As a result, stage overhead remains <strong>independent of payload size</strong>: <strong><code>~185–830 ns/stm</code> <abbr title="End-to-end">E2E</abbr></strong> and <strong><code>~11.0–24.9 ns/tsk</code> <abbr title="Stage (pipeline)">STG</abbr></strong> even at <strong>64 KB</strong>!</li>
+<li>With <strong><code>no_copy=false</code></strong>, <code>std::copy</code> copies the payload twice per stage boundary (<code>push_n</code> and <code>pull_n</code>), causing overhead to grow to <strong><code>~3270–4977 ns/stm</code> <abbr title="End-to-end">E2E</abbr></strong> and <strong><code>~481–598 ns/tsk</code> <abbr title="Stage (pipeline)">STG</abbr></strong> at 64 KB.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="section-6-number-of-sockets-crossing-adaptor_m_to_n-boundary-1-2-4-8-sockets">Section 6: Number of Sockets Crossing <code>Adaptor_m_to_n</code> Boundary (<code>1, 2, 4, 8</code> sockets)<a class="headerlink" href="#section-6-number-of-sockets-crossing-adaptor_m_to_n-boundary-1-2-4-8-sockets" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>What is done</strong>: Varies the number of parallel sockets <span class="arithmatex">\(S \in \{1, 2, 4, 8\}\)</span> crossing the <code>Adaptor_m_to_n</code> boundary between Stage 1 and Stage 2.</li>
+<li><strong>What it shows in StreamPU</strong>:<ul>
+<li>Because <code>Adaptor_m_to_n</code> stores its internal ring buffer in a <strong>1D slot-major contiguous array</strong> (<code>buffer[(rd * buffer_size + slot) * n_sockets + s]</code>), all <span class="arithmatex">\(S\)</span> sockets of a stream reside in adjacent 8-byte words in the same L1 cache line and are published/consumed in a <strong>single atomic index update</strong>.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h3 id="running-benchmark-pipeline-overhead">Running <code>benchmark-pipeline-overhead</code><a class="headerlink" href="#running-benchmark-pipeline-overhead" title="Permanent link">&para;</a></h3>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:2"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio" /><input id="__tabbed_4_2" name="__tabbed_4" type="radio" /><div class="tabbed-labels"><label for="__tabbed_4_1">Mode 1: Multi-Backend Comparison (Default)</label><label for="__tabbed_4_2">Mode 2: Single-Backend Full RT Percentiles (<code>-b &lt;BACKEND&gt;</code>)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># Run all available backends (CPP, JL_UNSAFE, JL_SAFE when compiled with -DSPU_LINK_JULIA=ON):</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>./build/bin/benchmark-pipeline-overhead<span class="w"> </span>-e<span class="w"> </span><span class="m">20000</span><span class="w"> </span>-d<span class="w"> </span><span class="m">64</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>#######################################################################
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a># StreamPU Empty-Task Pipeline Overhead Benchmark (pipeline_overhead) #
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>#######################################################################
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>#   - base n_exec   = 20000 (scaled for passive wait / JL_SAFE)
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>#   - data_length   = 64 bytes
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>#   - n_warmup      = 256
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>#   - rt_skip       = 0
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>#   - has_julia     = true
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>#   - backends      = CPP, JL_UNSAFE, JL_SAFE
+</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>#   - display_mode  = Multi-Backend Average Comparison (use -b &lt;BACKEND&gt; for full RT percentiles)
+</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>#
+</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a># ==========================================================================================================
+</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>#  1. WAITING STRATEGY: ACTIVE SPIN-WAIT vs PASSIVE CONDVAR (2 stages)
+</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a># ----------------------------------------------------------------------------------------------------------
+</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>#  PIPELINE BENCHMARK CASE                 | STGS | METRIC     ||          CPP |    JL_UNSAFE |      JL_SAFE
+</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a>#  ----------------------------------------+------+------------++--------------+--------------+-------------
+</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a>#  active_wait=true, buffer_size=1         |    2 | E2E ns/stm ||    230.14 ns |    209.71 ns |    223.88 ns
+</span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a>#                                          |    2 | STG ns/tsk ||      5.13 ns |      8.22 ns |     19.67 ns
+</span><span id="__span-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a>#  active_wait=false, buffer_size=1        |    2 | E2E ns/stm ||   4559.38 ns |   4704.55 ns |   4825.21 ns
+</span><span id="__span-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a>#                                          |    2 | STG ns/tsk ||    178.40 ns |    184.76 ns |    194.91 ns
+</span><span id="__span-5-21"><a id="__codelineno-5-21" name="__codelineno-5-21" href="#__codelineno-5-21"></a>#  active_wait=true, buffer_size=16        |    2 | E2E ns/stm ||    666.18 ns |   1079.10 ns |   1607.09 ns
+</span><span id="__span-5-22"><a id="__codelineno-5-22" name="__codelineno-5-22" href="#__codelineno-5-22"></a>#                                          |    2 | STG ns/tsk ||      9.56 ns |     15.26 ns |     24.01 ns
+</span><span id="__span-5-23"><a id="__codelineno-5-23" name="__codelineno-5-23" href="#__codelineno-5-23"></a>#  active_wait=false, buffer_size=16       |    2 | E2E ns/stm ||   2235.74 ns |   2565.76 ns |   2697.50 ns
+</span><span id="__span-5-24"><a id="__codelineno-5-24" name="__codelineno-5-24" href="#__codelineno-5-24"></a>#                                          |    2 | STG ns/tsk ||     19.91 ns |     25.16 ns |     31.05 ns
+</span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># Focus on a single backend (-b CPP, -b JL_UNSAFE, or -b JL_SAFE) to display full HDR RT percentiles + MAX:</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>./build/bin/benchmark-pipeline-overhead<span class="w"> </span>-e<span class="w"> </span><span class="m">20000</span><span class="w"> </span>-b<span class="w"> </span>CPP
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>#######################################################################
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a># StreamPU Empty-Task Pipeline Overhead Benchmark (pipeline_overhead) #
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>#######################################################################
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>#   - base n_exec   = 20000 (scaled for passive wait / JL_SAFE)
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>#   - data_length   = 64 bytes
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>#   - n_warmup      = 256
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>#   - rt_skip       = 0
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>#   - has_julia     = true
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>#   - backends      = CPP
+</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>#   - display_mode  = Single-Backend Full RT Percentiles (E2E ns/stm + STG ns/tsk)
+</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>#
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a># ======================================================================================================================================================================
+</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>#  1. WAITING STRATEGY: ACTIVE SPIN-WAIT vs PASSIVE CONDVAR (2 stages) [Backend: CPP]
+</span><span id="__span-7-14"><a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a># ----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+</span><span id="__span-7-15"><a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a>#  PIPELINE BENCHMARK CASE                 | STGS | METRIC     ||    AVG(ns) | OUT NS/STM ||    STD(ns) |    P50(ns) |    P99(ns) |  P99.9(ns) | P99.99(ns) |    MAX(ns)
+</span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a>#  ----------------------------------------+------+------------++------------+------------++------------+------------+------------+------------+------------+-----------
+</span><span id="__span-7-17"><a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a>#  active_wait=true, buffer_size=1         |    2 | E2E ns/stm ||     235.12 |     154.38 ||      68.42 |     208.34 |     333.35 |     541.69 |    6250.25 |    8542.01
+</span><span id="__span-7-18"><a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a>#                                          |    2 | STG ns/tsk ||       5.48 |     154.38 ||       6.95 |       6.95 |      20.83 |      27.78 |      55.56 |     388.90
+</span><span id="__span-7-19"><a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a>#  active_wait=false, buffer_size=1        |    2 | E2E ns/stm ||    4755.35 |    3138.07 ||    2510.18 |    3958.31 |   12249.94 |   31874.84 |   74416.30 |   76832.95
+</span><span id="__span-7-20"><a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a>#                                          |    2 | STG ns/tsk ||     186.17 |    3138.07 ||     257.42 |     145.83 |     826.38 |    2395.82 |   11354.11 |   16152.70
+</span><span id="__span-7-21"><a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a>#  active_wait=true, buffer_size=16        |    2 | E2E ns/stm ||     674.86 |      43.09 ||     101.95 |     666.69 |     833.36 |     916.70 |    1041.70 |    5333.52
+</span><span id="__span-7-22"><a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a>#                                          |    2 | STG ns/tsk ||       9.58 |      43.09 ||      16.21 |      13.89 |      34.72 |      41.67 |      48.61 |    2513.98
+</span></code></pre></div>
+</div>
+</div>
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../benchmark/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Custom Chain">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Custom Chain
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../julia/" class="md-footer__link md-footer__link--next" aria-label="Next: Julia Interoperability">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Julia Interoperability
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["toc.integrate", "navigation.top", "search.suggest", "search.highlight", "content.tabs.link", "content.code.annotation", "content.code.copy", "navigation.footer"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
