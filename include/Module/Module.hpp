@@ -50,6 +50,7 @@ class Module
     std::string name;        /*!< Name of the Module. */
     std::string short_name;  /*!< Short name of the Module. */
     std::string custom_name; /*!< Custom name of the Module. */
+    std::string doc;         /*!< Description of the Module, for the documentation only. */
     std::vector<std::shared_ptr<runtime::Task>> tasks_with_nullptr;
 
   public:
@@ -95,6 +96,12 @@ class Module
     const std::string& get_custom_name() const;
 
     void remove_custom_name();
+
+    //! Description of the module (empty when not given), for the documentation.
+    const std::string& get_doc() const;
+
+    //! Sets the description of the module: what it does, in one or a few sentences.
+    void set_doc(const std::string& doc);
 
     inline runtime::Task& operator[](const size_t id);
     inline const runtime::Task& operator[](const size_t id) const;

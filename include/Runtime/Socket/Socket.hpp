@@ -56,6 +56,7 @@ class Socket : public tools::Interface_reset
     socket_t type;
     buffer out_buffer;
     bool sck_out_buffer_allocated;
+    std::string doc; // description, for the documentation only
 
   public:
     inline Socket(Task& task,
@@ -75,6 +76,10 @@ class Socket : public tools::Interface_reset
     virtual inline ~Socket();
 
     inline const std::string& get_name() const;
+    //! Description of the socket (empty when not given), for the documentation.
+    inline const std::string& get_doc() const;
+    //! Sets the description of the socket: what its data are (meaning, unit, layout).
+    inline void set_doc(const std::string& doc);
     inline const std::type_index& get_datatype() const;
     inline const std::string& get_datatype_string() const;
     inline uint8_t get_datatype_size() const;

@@ -61,6 +61,12 @@ Task::get_name() const
     return this->name;
 }
 
+const std::string&
+Task::get_doc() const
+{
+    return this->doc;
+}
+
 uint32_t
 Task::get_n_calls() const
 {

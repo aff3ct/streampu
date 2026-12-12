@@ -153,6 +153,9 @@ class Task
     // the unused tail of the buffer never separates hot fields across L1 cache lines).
     alignas(double) uint8_t fast_codelet_data[fast_codelet_capacity];
 
+    // Description of the task, for the documentation only (cold: after the hot fields).
+    std::string doc;
+
   public:
     std::vector<std::shared_ptr<Socket>> fake_input_sockets;
     std::vector<std::shared_ptr<Socket>> sockets;
@@ -192,6 +195,10 @@ class Task
     inline module::Module& get_module() const;
     inline std::string get_name() const;
     inline uint32_t get_n_calls() const;
+    //! Description of the task (empty when not given), for the documentation.
+    inline const std::string& get_doc() const;
+    //! Sets the description of the task: what it does, in one or a few sentences.
+    void set_doc(const std::string& doc);
 
     // get stats
     std::chrono::nanoseconds get_duration_total() const;
