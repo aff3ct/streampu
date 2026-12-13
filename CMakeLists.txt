@@ -261,6 +261,11 @@ if(SPU_TESTS)
     set_target_properties(spu-test-complex-pipeline-full-fwd PROPERTIES OUTPUT_NAME test-complex-pipeline-full-fwd POSITION_INDEPENDENT_CODE ON)
     list(APPEND spu_targets_list spu-test-complex-pipeline-full-fwd)
 
+    add_executable(spu-test-pipeline-stop-condition $<TARGET_OBJECTS:spu-obj>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/advanced/pipeline_stop_condition.cpp)
+    set_target_properties(spu-test-pipeline-stop-condition PROPERTIES OUTPUT_NAME test-pipeline-stop-condition POSITION_INDEPENDENT_CODE ON)
+    list(APPEND spu_targets_list spu-test-pipeline-stop-condition)
+
     add_executable(spu-test-complex-pipeline-mix-fwd $<TARGET_OBJECTS:spu-obj>
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/advanced/complex_pipeline_mix_fwd.cpp)
     set_target_properties(spu-test-complex-pipeline-mix-fwd PROPERTIES OUTPUT_NAME test-complex-pipeline-mix-fwd POSITION_INDEPENDENT_CODE ON)
@@ -680,6 +685,12 @@ if(SPU_TESTS)
     spu_graph_dot_tests("${spu_tests_list}")
 
     set(INPUT_FILE "../mkdocs.yml")
+
+    # a pipeline stopped by a stop condition while its last stage has several threads (deadlock before the fix)
+    add_test(NAME passive::spu-test-pipeline-stop-condition COMMAND spu-test-pipeline-stop-condition -t 2 -r 200)
+    set_tests_properties(passive::spu-test-pipeline-stop-condition PROPERTIES LABELS stop-condition TIMEOUT 120)
+    add_test(NAME active::spu-test-pipeline-stop-condition COMMAND spu-test-pipeline-stop-condition -t 3 -r 200 -w)
+    set_tests_properties(active::spu-test-pipeline-stop-condition PROPERTIES LABELS stop-condition TIMEOUT 120)
 
     add_test(NAME set0::spu-test-simple-chain COMMAND spu-test-simple-chain -d 2048 -s 5 -e 15 -f 13 -u)
     set_tests_properties(set0::spu-test-simple-chain PROPERTIES LABELS set)
