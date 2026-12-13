@@ -416,6 +416,8 @@ class Sequence
     template<class SS, class MO>
     void replicate(const tools::Digraph_node<SS>* sequence);
 
+    void cancel_adaptors();
+
     void _exec(const size_t tid,
                std::function<bool(const std::vector<const int*>&)>& stop_condition,
                tools::Digraph_node<Sub_sequence>* sequence);

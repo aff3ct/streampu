@@ -1162,6 +1162,8 @@ Sequence::_exec(const size_t tid,
         if (tools::Signal_handler::is_sigint())
             for (auto& m : this->get_modules<tools::Interface_waiting>())
                 m->cancel_waiting();
+        else if (this->is_part_of_pipeline && this->n_threads > 1)
+            this->cancel_adaptors();
     }
     catch (tools::waiting_canceled const&)
     {
@@ -1312,6 +1314,8 @@ Sequence::_exec_without_statuses(const size_t tid,
         if (tools::Signal_handler::is_sigint())
             for (auto& m : this->get_modules<tools::Interface_waiting>())
                 m->cancel_waiting();
+        else if (this->is_part_of_pipeline && this->n_threads > 1)
+            this->cancel_adaptors();
     }
     catch (tools::waiting_canceled const&)
     {
@@ -1344,6 +1348,23 @@ Sequence::_exec_without_statuses(const size_t tid,
 #endif
 
     if (this->is_thread_pinning()) tools::Thread_pinning::unpin();
+}
+
+void
+Sequence::cancel_adaptors()
+{
+    // The threads of a pipeline stage share the adaptors they pull from: the stage before sends the frames to them in
+    // turn. Once one of them stops (its stop condition), the stage before blocks on its full channel, and the other
+    // threads wait for frames that never come. Cancel the waiting of these adaptors so that they stop too: each one
+    // first consumes the frames already in its channel (see `Adaptor_m_to_n::wait_pull()`). The adaptors this stage
+    // pushes to are left alone: the next stage stops once it has pulled every frame (see `Pipeline::exec()`). Called
+    // once per thread, when it stops.
+    for (auto& tasks : this->get_tasks_per_threads())
+        for (auto& t : tasks)
+        {
+            auto m = dynamic_cast<module::Adaptor_m_to_n*>(&t->get_module());
+            if (m != nullptr && t->get_name().find("pull") != std::string::npos) m->cancel_waiting();
+        }
 }
 
 void
