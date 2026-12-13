@@ -1525,12 +1525,22 @@ Sequence::exec_step(const size_t tid, const int frame_id)
     else
     {
         executed_task = this->cur_ss[tid]->get_c()->tasks[cur_task_id[tid]];
-        const std::vector<int>& ret = executed_task->exec(frame_id);
+        const std::vector<int>* ret = nullptr; // the statuses of the task, not copied
+        try
+        {
+            ret = &executed_task->exec(frame_id);
+        }
+        catch (tools::processing_aborted const&)
+        {
+            // as in 'exec': the rest of the frame is skipped, the next step starts a new round
+            this->next_round_is_over[tid] = true;
+            return executed_task;
+        }
 
         auto type = this->cur_ss[tid]->get_c()->type;
         if (type == subseq_t::COMMUTE)
         {
-            const size_t path = (size_t)ret[0];
+            const size_t path = (size_t)(*ret)[0];
             if (this->cur_ss[tid]->get_children().size() > path)
             {
                 this->cur_ss[tid] = this->cur_ss[tid]->get_children()[path];
