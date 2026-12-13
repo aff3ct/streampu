@@ -148,6 +148,18 @@ Module::remove_custom_name()
     this->custom_name = "";
 }
 
+const std::string&
+Module::get_doc() const
+{
+    return this->doc;
+}
+
+void
+Module::set_doc(const std::string& doc)
+{
+    this->doc = doc;
+}
+
 runtime::Task&
 Module::create_task(const std::string& name, const int id)
 {

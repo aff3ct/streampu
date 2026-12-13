@@ -1441,6 +1441,7 @@ Task::clone() const
         const std::pair<size_t, size_t> databytes_per_dim = { s->get_n_rows(), s->get_databytes() / s->get_n_rows() };
         auto s_new = std::shared_ptr<Socket>(
           new Socket(*t, s->get_name(), s->get_datatype(), databytes_per_dim, s->get_type(), s->is_fast(), dataptr));
+        s_new->set_doc(s->get_doc());
         t->sockets.push_back(s_new);
 
         if (s_new->get_type() == socket_t::SIN || s_new->get_type() == socket_t::SFWD)
@@ -1733,3 +1734,9 @@ Task::create_2d_socket_fwd<float>(const std::string&, const size_t, const size_t
 template size_t
 Task::create_2d_socket_fwd<double>(const std::string&, const size_t, const size_t);
 // ==================================================================================== explicit template instantiation
+
+void
+Task::set_doc(const std::string& doc)
+{
+    this->doc = doc;
+}

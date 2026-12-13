@@ -86,6 +86,18 @@ Socket::get_name() const
     return name;
 }
 
+const std::string&
+Socket::get_doc() const
+{
+    return doc;
+}
+
+void
+Socket::set_doc(const std::string& doc)
+{
+    this->doc = doc;
+}
+
 const std::type_index&
 Socket::get_datatype() const
 {
